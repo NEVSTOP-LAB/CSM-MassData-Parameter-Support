@@ -1,99 +1,41 @@
-# CSM MassData Parameter Support —— C# 移植
+# CSM MassData Parameter Support —— C# 绑定
 
-本目录提供 CSM MassData Parameter Support 插件的 C# 实现，
-接口与 [`addons/MassData-Parameter`](../addons/MassData-Parameter)
-中的 LabVIEW VI 以及 [`c/`](../c) 目录下的 C 移植版本保持等价语义，
-可与 LabVIEW / C 端无缝互通同一份 MassData 参数字符串。
+本目录的类库调用仓库 [core](../../core) 中的共享核心。C# 不再保存环形缓冲区或游标，公开方法和异常状态保持原有用途。
 
-## 目录结构
+接口与区域语义见 [C 接口约定](../../docs/c-abi.md)。程序集可作为 LabVIEW 的 .NET 节点调用的功能类库，数据与其他语言、进程共享。
 
-```
-csharp/
-├── src/CsmMassData/                       # .NET 类库（API 实现）
-│   ├── CsmMassData.cs                     # 公开 API（中文 XML 文档注释）
-│   ├── CsmMassDataException.cs            # 错误异常类
-│   ├── CsmMassDataOperation.cs            # 读 / 写操作描述结构体
-│   ├── CsmMassDataStatus.cs               # 与 C / LabVIEW 端对齐的状态码枚举
-│   └── CsmMassData.csproj                 # 类库工程
-├── _test/
-│   └── vs/
-│       ├── CsmMassData.Tests.sln          # Visual Studio 2026 解决方案
-│       └── CsmMassData.Tests/             # MSTest 测试工程
-│           ├── CsmMassDataTests.cs        # 端到端断言
-│           ├── MSTestSettings.cs          # 全局禁用并行执行
-│           └── CsmMassData.Tests.csproj
-└── README.md                              # 本文件
-```
+## 前置条件
 
-## 接口对应关系
+- .NET 8 SDK 或兼容的 .NET 8 运行时。
+- 与进程位数匹配的 `csm_massdata` 核心库。
+- 核心库放在程序集旁、系统库搜索路径中，或用 `CSM_MASSDATA_LIBRARY` 指定。
+- `CSM_MASSDATA_ARENA` 指定区域名；未设置时使用 `default`。首次调用核心后不能更改。
 
-每个 C# 静态方法都是对应 LabVIEW VI 与 C 函数的逐字翻译：
-名称相同、参数顺序一致、语义完全等价。
-
-| LabVIEW VI                                          | C# 方法 (`Csm.MassData.CsmMassData`)                      |
-| --------------------------------------------------- | --------------------------------------------------------- |
-| `CSM - Config MassData Parameter Cache Size.vi`     | `ConfigMassDataParameterCacheSize`                        |
-| `CSM - Convert MassData to Argument.vim`            | `ConvertMassDataToArgument`                               |
-| `CSM - Convert MassData to Argument With DataType.vim` | `ConvertMassDataToArgumentWithDataType`                |
-| `CSM - Convert Argument to MassData.vim`            | `ConvertArgumentToMassData`                               |
-| `CSM - MassData Data Type String.vi`                | `MassDataDataTypeString`                                  |
-| `CSM - MassData Parameter Status.vi`                | `MassDataParameterStatus`                                 |
-
-参考字符串格式与 LabVIEW / C 端完全一致：
-
-```
-<MassData>Start:<N>;Size:<N>[;DataType:<T>]
-```
-
-## 错误处理
-
-所有方法都遵循 .NET 的惯用做法：成功时返回结果值，失败时抛出
-`CsmMassDataException`。该异常通过 `Status` 属性暴露与 C 端
-`csm_massdata_status_t` 数值一致的 `CsmMassDataStatus` 枚举，
-方便在 C# / C / LabVIEW 三种语言之间共享错误码语义。
-
-## 线程安全
-
-所有公开 API 都是线程安全的：
-
-- 静态字段的初始化由 CLR 保证“仅一次且对其它线程可见”。
-- 后续访问通过 `lock` 串行化。
-- 建议在进入多线程阶段前主动调用
-  `CsmMassData.ConfigMassDataParameterCacheSize(...)` 完成缓冲区配置，
-  以获得最佳性能。
-
-## 构建与运行测试
-
-### Visual Studio 2026（推荐）
-
-1. 用 Visual Studio 2026 打开 `csharp/_test/vs/CsmMassData.Tests.sln`。
-2. 在“测试资源管理器”中运行 `CsmMassData.Tests` 中的全部用例，
-   或直接按 <kbd>Ctrl+R</kbd>，<kbd>A</kbd> 运行所有测试。
-
-### 命令行（任意 .NET 8 SDK）
-
-```bash
-cd csharp/_test/vs
-dotnet test
-```
-
-## 在自己的工程中链接
-
-```bash
-dotnet add reference path/to/csharp/src/CsmMassData/CsmMassData.csproj
-```
-
-典型的编码 / 解码往返如下：
+## 使用
 
 ```csharp
 using Csm.MassData;
 
-byte[] samples = new byte[8 * 1024];
-
-CsmMassData.ConfigMassDataParameterCacheSize(64 * 1024 * 1024); // 64 MiB 缓冲区
-string arg = CsmMassData.ConvertMassDataToArgumentWithDataType(samples, "1D DBL");
-
-// ... 通过 CSM 总线传递 arg ...
-
-byte[] restored = CsmMassData.ConvertArgumentToMassData(arg);
+CsmMassData.ConfigMassDataParameterCacheSize(4096);
+string argument = CsmMassData.ConvertMassDataToArgument(new byte[] { 1, 2, 3 });
+byte[] restored = CsmMassData.ConvertArgumentToMassData(argument);
 ```
+
+出错时抛出 `CsmMassDataException`，通过 `Status` 给出与 C 接口一致的状态。配置容量和最近读写状态是区域级的；配置会丢弃该区域所有参与者的现有数据。
+
+## 检查与测试
+
+不依赖 NuGet 的检查程序：
+
+```bash
+dotnet build core/tests/csharp/CsmMassDataCheck.csproj
+dotnet core/tests/csharp/bin/Debug/net8.0/CsmMassDataCheck.dll
+```
+
+原 MSTest 测试保留在 `_test/vs`，需要可用的 NuGet 源还原 MSTest 包：
+
+```bash
+dotnet test _test/csharp/_test/vs/CsmMassData.Tests.sln
+```
+
+测试启动代码设置独立区域和本地核心库路径。跨进程及与 C 交互的用例位于 `core/tests/`。

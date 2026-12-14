@@ -72,6 +72,8 @@ See the example folder for demonstrations of:
 
 LabVIEW 2017 or later
 
+Shared-core design, interfaces, build and verification status are documented under [docs](docs/README.md).
+
 ## License
 
 This project is licensed under the MIT License — see the LICENSE file for details.

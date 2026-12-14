@@ -72,6 +72,8 @@ MassData Support 基于以下简单而有效的原理：
 
 LabVIEW 2017 或更高版本
 
+共享核心的设计、接口、构建和验证状态见 [docs](docs/README.md)。
+
 ## 许可证
 
 本项目基于 MIT 许可证 — 详见 LICENSE 文件

@@ -1,5 +1,7 @@
 # CSM MassData Parameter Support —— C 语言移植
 
+> 本目录是原有的进程内独立实现，缓冲区属于当前进程。跨语言跨进程共享使用 `core/` 中的核心库，接口和区域约定见 [C 接口约定](../../docs/c-abi.md)。
+
 本目录提供 CSM MassData Parameter Support 插件的 C 语言实现，
 接口与 [`addons/MassData-Parameter`](../addons/MassData-Parameter)
 中的 LabVIEW VI 一一对应，可与 LabVIEW 端无缝互通。
