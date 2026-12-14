@@ -1,4 +1,7 @@
 #define _CRT_SECURE_NO_WARNINGS
+#if !defined(_WIN32)
+#define _GNU_SOURCE
+#endif
 
 #include "csm_massdata.h"
 
@@ -97,13 +100,53 @@ typedef struct csm_context_s {
 
 static csm_context_t g_ctx;
 
+typedef struct ctrl_cache_s {
+    void *view;
+    int valid;
+    int refs;
+} ctrl_cache_t;
+
+typedef struct data_cache_s {
+    void *view;
+    uint64_t generation;
+    uint64_t length;
+    int valid;
+    int refs;
+} data_cache_t;
+
+static ctrl_cache_t g_ctrl_cache;
+static data_cache_t g_data_cache;
+static void drop_mapping_caches(void);
+static void evict_data_cache(void);
+static int data_cache_is_current(const csm_header_t *h);
+
 #if defined(_WIN32)
 static SRWLOCK g_attach_guard = SRWLOCK_INIT;
 static SRWLOCK g_local_lock = SRWLOCK_INIT;
+static SRWLOCK g_cache_guard = SRWLOCK_INIT;
 #else
 static pthread_mutex_t g_attach_guard = PTHREAD_MUTEX_INITIALIZER;
 static pthread_rwlock_t g_local_lock = PTHREAD_RWLOCK_INITIALIZER;
+static pthread_mutex_t g_cache_guard = PTHREAD_MUTEX_INITIALIZER;
 #endif
+
+static void cache_guard_lock(void)
+{
+#if defined(_WIN32)
+    AcquireSRWLockExclusive(&g_cache_guard);
+#else
+    pthread_mutex_lock(&g_cache_guard);
+#endif
+}
+
+static void cache_guard_unlock(void)
+{
+#if defined(_WIN32)
+    ReleaseSRWLockExclusive(&g_cache_guard);
+#else
+    pthread_mutex_unlock(&g_cache_guard);
+#endif
+}
 
 static void local_read_lock(void)
 {
@@ -219,18 +262,6 @@ static int os_getenv(const char *name, char *out, size_t cap)
         return 0;
     }
     return 1;
-}
-
-static int os_mkdir_one(const char *path)
-{
-    wchar_t wpath[1024];
-    if (!utf8_to_wide(path, wpath, (int)(sizeof(wpath) / sizeof(wpath[0])))) {
-        return 0;
-    }
-    if (CreateDirectoryW(wpath, NULL)) {
-        return 1;
-    }
-    return GetLastError() == ERROR_ALREADY_EXISTS;
 }
 
 static int os_ensure_dir_tree(const char *path)
@@ -764,7 +795,6 @@ static int build_paths(const char *name, arena_paths_t *p)
 {
     char base[1500];
     char runtime[1024];
-    char dirpart[1200];
     char hash[32];
     if (os_getenv("CSM_MASSDATA_RUNTIME_DIR", runtime, sizeof(runtime)) && runtime[0] != '\0') {
         if (snprintf(base, sizeof(base), "%s", runtime) >= (int)sizeof(base)) {
@@ -778,6 +808,7 @@ static int build_paths(const char *name, arena_paths_t *p)
         {
             DWORD sid = 0;
             char sess[32];
+            char dirpart[1200];
             ProcessIdToSessionId(GetCurrentProcessId(), &sid);
             snprintf(sess, sizeof(sess), "/s%lu", (unsigned long)sid);
             if (snprintf(dirpart, sizeof(dirpart), "%s/CSM/MassData%s", base, sess) >=
@@ -938,35 +969,6 @@ static int load_best_header(void *control,
     return 1;
 }
 
-static int create_control_file(const arena_paths_t *p)
-{
-    os_file_t f;
-    void *view = NULL;
-    uint64_t size = 0;
-    if (!os_open_file(p->control, 1, &f)) {
-        return 0;
-    }
-    if (!os_file_size(f, &size)) {
-        os_close_file(&f);
-        return 0;
-    }
-    if (size < CSM_CONTROL_SIZE) {
-        if (!os_set_file_size(f, CSM_CONTROL_SIZE)) {
-            os_close_file(&f);
-            return 0;
-        }
-        if (!os_map_file(f, CSM_CONTROL_SIZE, &view)) {
-            os_close_file(&f);
-            return 0;
-        }
-        memset(view, 0, CSM_CONTROL_SIZE);
-        os_unmap_file(view, CSM_CONTROL_SIZE);
-        view = NULL;
-    }
-    os_close_file(&f);
-    return 1;
-}
-
 static int remove_all_arena_data(const arena_paths_t *p)
 {
     os_remove_data_files(p->dir);
@@ -1037,6 +1039,7 @@ static void detach_at_exit(void)
     }
     close_life();
     g_ctx.attached = 0;
+    drop_mapping_caches();
     {
         os_file_t init;
         if (os_open_file(g_ctx.paths.init, 1, &init)) {
@@ -1183,81 +1186,166 @@ typedef struct control_map_s {
 
 static csm_massdata_status_t map_control(int create, control_map_t *m)
 {
+    os_file_t file;
     uint64_t size = 0;
     m->mapped = 0;
-    if (!os_open_file(g_ctx.paths.control, create, &m->file)) {
-        return CSM_MASSDATA_ERR_IO;
-    }
-    if (!os_file_size(m->file, &size) || size < CSM_CONTROL_SIZE) {
-        if (!create) {
-            os_close_file(&m->file);
+    cache_guard_lock();
+    if (!g_ctrl_cache.valid) {
+        void *view = NULL;
+        if (!os_open_file(g_ctx.paths.control, create, &file)) {
+            cache_guard_unlock();
             return CSM_MASSDATA_ERR_IO;
         }
-        if (!os_set_file_size(m->file, CSM_CONTROL_SIZE)) {
-            os_close_file(&m->file);
+        if (!os_file_size(file, &size) || size < CSM_CONTROL_SIZE) {
+            if (!create) {
+                os_close_file(&file);
+                cache_guard_unlock();
+                return CSM_MASSDATA_ERR_IO;
+            }
+            if (!os_set_file_size(file, CSM_CONTROL_SIZE)) {
+                os_close_file(&file);
+                cache_guard_unlock();
+                return CSM_MASSDATA_ERR_IO;
+            }
+        }
+        if (!os_map_file(file, CSM_CONTROL_SIZE, &view)) {
+            os_close_file(&file);
+            cache_guard_unlock();
             return CSM_MASSDATA_ERR_IO;
         }
-        if (!os_map_file(m->file, CSM_CONTROL_SIZE, &m->view)) {
-            os_close_file(&m->file);
-            return CSM_MASSDATA_ERR_IO;
+        os_close_file(&file);
+        if (size < CSM_CONTROL_SIZE) {
+            memset(view, 0, CSM_CONTROL_SIZE);
         }
-        memset(m->view, 0, CSM_CONTROL_SIZE);
-        os_unmap_file(m->view, CSM_CONTROL_SIZE);
-        m->view = NULL;
+        g_ctrl_cache.view = view;
+        g_ctrl_cache.valid = 1;
+        g_ctrl_cache.refs = 0;
     }
-    if (!os_map_file(m->file, CSM_CONTROL_SIZE, &m->view)) {
-        os_close_file(&m->file);
-        return CSM_MASSDATA_ERR_IO;
-    }
+    g_ctrl_cache.refs++;
+    m->view = g_ctrl_cache.view;
     m->mapped = 1;
+    cache_guard_unlock();
     return CSM_MASSDATA_OK;
 }
 
 static void unmap_control(control_map_t *m)
 {
     if (m->mapped) {
-        os_unmap_file(m->view, CSM_CONTROL_SIZE);
+        cache_guard_lock();
+        if (g_ctrl_cache.refs > 0) {
+            g_ctrl_cache.refs--;
+        }
+        cache_guard_unlock();
         m->mapped = 0;
     }
-    os_close_file(&m->file);
 }
 
 typedef struct data_map_s {
-    os_file_t file;
     void *view;
-    uint64_t length;
     int mapped;
 } data_map_t;
 
 static csm_massdata_status_t map_data(const csm_header_t *h, data_map_t *m)
 {
     char path[2048];
+    os_file_t file;
     uint64_t size = 0;
+    void *view = NULL;
     m->mapped = 0;
+    cache_guard_lock();
+    if (g_data_cache.valid && g_data_cache.generation == h->data_gen &&
+        g_data_cache.length == h->capacity) {
+        g_data_cache.refs++;
+        m->view = g_data_cache.view;
+        m->mapped = 1;
+        cache_guard_unlock();
+        return CSM_MASSDATA_OK;
+    }
+    if (g_data_cache.valid && g_data_cache.refs > 0) {
+        cache_guard_unlock();
+        return CSM_MASSDATA_ERR_IO;
+    }
+    if (g_data_cache.valid) {
+        os_unmap_file(g_data_cache.view, g_data_cache.length);
+        g_data_cache.valid = 0;
+        g_data_cache.view = NULL;
+    }
     data_file_path(&g_ctx.paths, h->data_gen, path, sizeof(path));
-    if (!os_open_file(path, 0, &m->file)) {
+    if (!os_open_file(path, 0, &file)) {
+        cache_guard_unlock();
         return CSM_MASSDATA_ERR_IO;
     }
-    if (!os_file_size(m->file, &size) || size != h->capacity) {
-        os_close_file(&m->file);
+    if (!os_file_size(file, &size) || size != h->capacity) {
+        os_close_file(&file);
+        cache_guard_unlock();
         return CSM_MASSDATA_ERR_IO;
     }
-    if (!os_map_file(m->file, h->capacity, &m->view)) {
-        os_close_file(&m->file);
+    if (!os_map_file(file, h->capacity, &view)) {
+        os_close_file(&file);
+        cache_guard_unlock();
         return CSM_MASSDATA_ERR_IO;
     }
-    m->length = h->capacity;
+    os_close_file(&file);
+    g_data_cache.view = view;
+    g_data_cache.generation = h->data_gen;
+    g_data_cache.length = h->capacity;
+    g_data_cache.valid = 1;
+    g_data_cache.refs = 1;
+    m->view = view;
     m->mapped = 1;
+    cache_guard_unlock();
     return CSM_MASSDATA_OK;
 }
 
 static void unmap_data(data_map_t *m)
 {
     if (m->mapped) {
-        os_unmap_file(m->view, m->length);
+        cache_guard_lock();
+        if (g_data_cache.refs > 0) {
+            g_data_cache.refs--;
+        }
+        cache_guard_unlock();
         m->mapped = 0;
     }
-    os_close_file(&m->file);
+}
+
+static int data_cache_is_current(const csm_header_t *h)
+{
+    int current;
+    cache_guard_lock();
+    current = g_data_cache.valid && g_data_cache.generation == h->data_gen &&
+              g_data_cache.length == h->capacity;
+    cache_guard_unlock();
+    return current;
+}
+
+static void evict_data_cache(void)
+{
+    cache_guard_lock();
+    if (g_data_cache.valid && g_data_cache.refs == 0) {
+        os_unmap_file(g_data_cache.view, g_data_cache.length);
+        g_data_cache.view = NULL;
+        g_data_cache.valid = 0;
+    }
+    cache_guard_unlock();
+}
+
+static void drop_mapping_caches(void)
+{
+    cache_guard_lock();
+    if (g_data_cache.valid) {
+        os_unmap_file(g_data_cache.view, g_data_cache.length);
+        g_data_cache.view = NULL;
+        g_data_cache.valid = 0;
+        g_data_cache.refs = 0;
+    }
+    if (g_ctrl_cache.valid) {
+        os_unmap_file(g_ctrl_cache.view, CSM_CONTROL_SIZE);
+        g_ctrl_cache.view = NULL;
+        g_ctrl_cache.valid = 0;
+        g_ctrl_cache.refs = 0;
+    }
+    cache_guard_unlock();
 }
 
 static int data_file_is_valid(const csm_header_t *h)
@@ -1377,7 +1465,7 @@ static csm_massdata_status_t ensure_clean_exclusive(control_map_t *ctrl, csm_hea
         return st;
     }
     if (load_active_header(ctrl->view, &tmp, &slot) && tmp.state == 0u &&
-        data_file_is_valid(&tmp)) {
+        (data_cache_is_current(&tmp) || data_file_is_valid(&tmp))) {
         *h = tmp;
         return CSM_MASSDATA_OK;
     }
@@ -1592,6 +1680,7 @@ csm_massdata_status_t CSM_ConfigMassDataParameterCacheSize(size_t size)
     next.last_write_size = 0u;
     next.state = 0u;
     publish_header(ctrl.view, &next);
+    evict_data_cache();
     if (old_gen != gen) {
         char old_path[2048];
         data_file_path(&g_ctx.paths, old_gen, old_path, sizeof(old_path));

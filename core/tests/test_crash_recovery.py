@@ -2,11 +2,27 @@
 import argparse
 import os
 import pathlib
+import shutil
 import struct
 import subprocess
 import sys
 import tempfile
 import time
+
+
+class _TempDir:
+    def __init__(self, prefix: str) -> None:
+        self.prefix = prefix
+        self.path = None
+
+    def __enter__(self) -> pathlib.Path:
+        self.path = pathlib.Path(tempfile.mkdtemp(prefix=self.prefix))
+        return self.path
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        if self.path is not None:
+            shutil.rmtree(self.path, ignore_errors=True)
+        return False
 
 
 def build_payload(iteration: int, size: int) -> bytes:
@@ -30,8 +46,7 @@ def main() -> int:
     parser.add_argument("--python-worker", required=True)
     args = parser.parse_args()
 
-    with tempfile.TemporaryDirectory(prefix="csm-crash-") as tmp:
-        directory = pathlib.Path(tmp)
+    with _TempDir(prefix="csm-crash-") as directory:
         runtime = directory / "runtime"
         runtime.mkdir()
         os.environ["CSM_MASSDATA_LIBRARY"] = str(pathlib.Path(args.library).resolve())

@@ -30,6 +30,11 @@ if(BUILD_TESTING)
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
   add_test(NAME core_behavior COMMAND test_core)
 
+  add_executable(bench_core tests/bench_core.c)
+  target_link_libraries(bench_core PRIVATE csm_massdata)
+  set_target_properties(bench_core PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
   add_executable(mp_worker tests/mp_worker.c)
   target_link_libraries(mp_worker PRIVATE csm_massdata)
   set_target_properties(mp_worker PROPERTIES
