@@ -1,0 +1,61 @@
+cmake_minimum_required(VERSION 3.16)
+project(csm_massdata C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+add_library(csm_massdata SHARED src/csm_massdata.c)
+target_include_directories(csm_massdata PUBLIC include)
+target_compile_definitions(csm_massdata PRIVATE CSM_MASSDATA_BUILD)
+if(WIN32)
+  target_compile_definitions(csm_massdata PRIVATE _CRT_SECURE_NO_WARNINGS)
+else()
+  target_link_libraries(csm_massdata PRIVATE pthread)
+  target_link_options(csm_massdata PRIVATE -Wl,-z,nodelete)
+  set_target_properties(csm_massdata PROPERTIES C_VISIBILITY_PRESET hidden)
+endif()
+set_target_properties(csm_massdata PROPERTIES
+  VERSION 1.0.0
+  SOVERSION 1
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+  ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(test_core tests/test_core.c)
+  target_link_libraries(test_core PRIVATE csm_massdata)
+  set_target_properties(test_core PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+  add_test(NAME core_behavior COMMAND test_core)
+
+  add_executable(mp_worker tests/mp_worker.c)
+  target_link_libraries(mp_worker PRIVATE csm_massdata)
+  set_target_properties(mp_worker PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+  add_executable(mp_a tests/mp_worker.c)
+  target_link_libraries(mp_a PRIVATE csm_massdata)
+  set_target_properties(mp_a PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+  add_executable(mp_b tests/mp_worker.c)
+  target_link_libraries(mp_b PRIVATE csm_massdata)
+  set_target_properties(mp_b PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
+  find_package(Python3 COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME multiprocess
+      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_multiprocess.py"
+              --a "$<TARGET_FILE:mp_a>" --b "$<TARGET_FILE:mp_b>")
+    add_test(NAME cross_language
+      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cross_language.py"
+              --library "$<TARGET_FILE:csm_massdata>"
+              --c-exe "$<TARGET_FILE:mp_b>"
+              --python-worker "${CMAKE_CURRENT_SOURCE_DIR}/tests/mp_python_worker.py")
+    add_test(NAME crash_recovery
+      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_crash_recovery.py"
+              --library "$<TARGET_FILE:csm_massdata>"
+              --python-worker "${CMAKE_CURRENT_SOURCE_DIR}/tests/crash_writer.py")
+  endif()
+endif()

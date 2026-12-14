@@ -33,3 +33,7 @@
 *.pyc
 *.pyo
 **/.pytest_cache/**
+
+# Native shared-core build outputs
+build/
+.zig-cache/
