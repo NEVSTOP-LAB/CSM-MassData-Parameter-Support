@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using Csm.MassData;
 
@@ -15,6 +16,11 @@ internal static class Program
         if (args.Length == 3 && (args[0] == "a" || args[0] == "b"))
         {
             return RunPeer(args[0], args[1], int.Parse(args[2]));
+        }
+
+        if (args.Length == 1 && args[0] == "bench")
+        {
+            return RunBenchmark();
         }
 
         return RunBasicChecks();
@@ -125,6 +131,65 @@ internal static class Program
             Console.Error.WriteLine(ex);
             return 1;
         }
+    }
+
+    private static int RunBenchmark()
+    {
+        (int Size, int Count)[] cases =
+        {
+            (64, 20000),
+            (4096, 20000),
+            (65536, 2000),
+            (1024 * 1024, 200),
+            (16 * 1024 * 1024, 20),
+        };
+        Console.WriteLine("size,operation,calls,seconds,MiB/s,us_per_call");
+        foreach ((int size, int count) in cases)
+        {
+            int capacity = Math.Max(64 * 1024, size * 2);
+            byte[] data = Enumerable.Range(0, size).Select(i => (byte)((i * 17 + 5) & 0xFF)).ToArray();
+            CsmMassData.ConfigMassDataParameterCacheSize(capacity);
+            for (int i = 0; i < 10; i++)
+            {
+                CsmMassData.ConvertMassDataToArgument(data);
+            }
+
+            Stopwatch watch = Stopwatch.StartNew();
+            for (int i = 0; i < count; i++)
+            {
+                CsmMassData.ConvertMassDataToArgument(data);
+            }
+
+            watch.Stop();
+            PrintBenchmark(size, "write", count, watch.Elapsed.TotalSeconds);
+
+            CsmMassData.ConfigMassDataParameterCacheSize(capacity);
+            string argument = CsmMassData.ConvertMassDataToArgument(data);
+            for (int i = 0; i < 10; i++)
+            {
+                CsmMassData.ConvertArgumentToMassData(argument);
+            }
+
+            watch.Restart();
+            byte[] restored = Array.Empty<byte>();
+            for (int i = 0; i < count; i++)
+            {
+                restored = CsmMassData.ConvertArgumentToMassData(argument);
+            }
+
+            watch.Stop();
+            Check(restored.AsSpan().SequenceEqual(data), "benchmark read mismatch");
+            PrintBenchmark(size, "read", count, watch.Elapsed.TotalSeconds);
+        }
+
+        return 0;
+    }
+
+    private static void PrintBenchmark(int size, string operation, int count, double seconds)
+    {
+        double mib = (double)size * count / (1024.0 * 1024.0);
+        Console.WriteLine(
+            $"{size},{operation},{count},{seconds:F6},{mib / seconds:F2},{seconds * 1e6 / count:F1}");
     }
 
     private static byte[] BuildPayload(int size, int seed)
