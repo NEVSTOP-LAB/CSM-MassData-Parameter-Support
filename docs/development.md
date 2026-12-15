@@ -3,8 +3,9 @@
 ## 组成
 
 - `core/`：共享核心、C 接口和原生/跨语言测试。
-- `_test/python/`：调用核心的 Python 绑定及原有测试。
-- `_test/csharp/`：调用核心的 C# 绑定及 MSTest 测试。
+- `_test/python/`：调用核心的 Python 绑定。
+- `_test/csharp/`：调用核心的 C# 绑定。
+- `core/tests/`：原生、Python、C# 和 LabVIEW 测试。
 - `example/5. multi-language/`：原生功能库、C# 功能程序集和 Python 模块示例，用法见 [examples.md](examples.md)。
 - `core/tests/csharp/`：不依赖 NuGet 的 C# 检查和基准程序。
 
@@ -57,7 +58,7 @@ Linux RT 目标需要使用实际设备或目标 SDK 的工具链，不能在 x8
 Python 绑定测试需要 Python 3.8 或更新版本和已构建的核心库。测试在导入前设置独立区域和默认库路径。显式指定其他库时，设置 `CSM_MASSDATA_LIBRARY`。
 
 ```powershell
-python _test\python\_test\test_csm_massdata.py
+python core\tests\python\test_csm_massdata.py
 ```
 
 跨进程用例需要 `mp_a`、`mp_b` 和 Python 工作进程；交叉语言用例还接受 C# 检查程序的 DLL：
@@ -103,7 +104,7 @@ C# 绑定需要 .NET 8 SDK。MSTest 测试项目使用 `Microsoft.NET.Test.Sdk`�
 ```powershell
 dotnet build core\tests\csharp\CsmMassDataCheck.csproj
 dotnet core\tests\csharp\bin\Debug\net8.0\CsmMassDataCheck.dll
-dotnet test _test\csharp\_test\vs\CsmMassData.Tests.sln -c Release
+dotnet test core\tests\csharp\mstest\CsmMassData.Tests.sln -c Release
 ```
 
 ## CI

@@ -3,7 +3,7 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 18
 VisualStudioVersion = 18.0.0.0
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CsmMassData", "..\..\src\CsmMassData\CsmMassData.csproj", "{FF61A168-BF0A-47DF-9FAD-47A0BCA87DC3}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CsmMassData", "..\..\..\..\_test\csharp\src\CsmMassData\CsmMassData.csproj", "{FF61A168-BF0A-47DF-9FAD-47A0BCA87DC3}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CsmMassData.Tests", "CsmMassData.Tests\CsmMassData.Tests.csproj", "{D4B99627-DB4E-4C0F-B9F0-8EFD5B138468}"
 EndProject

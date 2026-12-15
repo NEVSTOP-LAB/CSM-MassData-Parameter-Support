@@ -88,7 +88,7 @@ jobs:
           "CSM_BENCH_CORE=$bench" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Python binding tests
-        run: python _test/python/_test/test_csm_massdata.py
+        run: python core/tests/python/test_csm_massdata.py
 
       - name: .NET build
         run: |
@@ -96,7 +96,7 @@ jobs:
           dotnet build core/tests/csharp/CsmMassDataCheck.csproj -c Release --nologo
 
       - name: .NET tests
-        run: dotnet test _test/csharp/_test/vs/CsmMassData.Tests.sln -c Release --nologo
+        run: dotnet test core/tests/csharp/mstest/CsmMassData.Tests.sln -c Release --nologo
 
       - name: Example cross-language checks
         run: python core/tests/test_examples.py --csharp-demo "example/5. multi-language/csharp/CsmFeature.Demo/bin/Release/net8.0/CsmFeature.Demo.dll"

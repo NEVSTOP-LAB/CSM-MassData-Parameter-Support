@@ -31,6 +31,9 @@
 		<Item Name="Arguments" Type="Folder" URL="../Arguments">
 			<Property Name="NI.DISK" Type="Bool">true</Property>
 		</Item>
+		<Item Name="core" Type="Folder" URL="../core">
+			<Property Name="NI.DISK" Type="Bool">true</Property>
+		</Item>
 		<Item Name="CSM Tool" Type="Folder" URL="../CSM Tool">
 			<Property Name="NI.DISK" Type="Bool">true</Property>
 		</Item>

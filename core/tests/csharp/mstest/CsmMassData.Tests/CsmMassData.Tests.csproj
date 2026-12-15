@@ -20,7 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\..\src\CsmMassData\CsmMassData.csproj" />
+    <ProjectReference Include="..\..\..\..\..\_test\csharp\src\CsmMassData\CsmMassData.csproj" />
   </ItemGroup>
 
 </Project>

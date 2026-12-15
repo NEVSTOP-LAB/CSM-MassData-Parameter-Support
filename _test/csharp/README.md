@@ -32,10 +32,10 @@ dotnet build core/tests/csharp/CsmMassDataCheck.csproj
 dotnet core/tests/csharp/bin/Debug/net8.0/CsmMassDataCheck.dll
 ```
 
-MSTest 测试位于 `_test/vs`，使用标准 MSTest 包，需要从 NuGet 还原：
+MSTest 测试位于 `core/tests/csharp/mstest`，使用标准 MSTest 包，需要从 NuGet 还原：
 
 ```bash
-dotnet test _test/csharp/_test/vs/CsmMassData.Tests.sln
+dotnet test core/tests/csharp/mstest/CsmMassData.Tests.sln
 ```
 
 测试启动代码设置独立区域和本地核心库路径。跨进程及与 C 交互的用例位于 `core/tests/`。

@@ -33,7 +33,7 @@ assert status == CsmMassDataStatus.OK and restored == b"data"
 先构建核心，再运行原有接口测试：
 
 ```bash
-python _test/python/_test/test_csm_massdata.py
+python core/tests/python/test_csm_massdata.py
 ```
 
 测试会在导入前设置独立区域，并默认使用仓库本地构建目录的核心库。跨进程和与其他语言交互的用例在 `core/tests/`，命令见 [构建与测试](../../docs/development.md)。
