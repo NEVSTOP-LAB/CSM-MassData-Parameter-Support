@@ -1,0 +1,148 @@
+name: Publish core libraries
+
+on:
+  push:
+    branches:
+      - '**'
+    paths:
+      - 'core/src/**'
+      - 'core/include/**'
+      - 'core/CMakeLists.txt'
+      - '.github/workflows/publish-core-libraries.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-core-libraries-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check core changes or first workflow publication
+        id: check
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          base="$BEFORE"
+          if [[ "$base" =~ ^0+$ ]]; then
+            base="$(git merge-base "$GITHUB_SHA" "origin/$DEFAULT_BRANCH")"
+          fi
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo 'Previous commit is unavailable; cannot check core changes.' >&2
+            exit 1
+          fi
+          if ! git diff --quiet "$base" "$GITHUB_SHA" -- core/src core/include core/CMakeLists.txt || \
+             ! git cat-file -e "$base:.github/workflows/publish-core-libraries.yml" 2>/dev/null; then
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: changes
+    if: needs.changes.outputs.publish == 'true'
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x86
+            os: windows-latest
+            cmake_arch: Win32
+            directory: win32
+          - name: windows-x64
+            os: windows-latest
+            cmake_arch: x64
+            directory: win64
+          - name: linux-x64
+            os: ubuntu-latest
+            directory: linux64
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+            directory: linux-arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -S core -B build/core -A ${{ matrix.cmake_arch }} -DBUILD_TESTING=ON
+
+      - name: Configure (Linux)
+        if: runner.os == 'Linux'
+        run: cmake -S core -B build/core -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+
+      - name: Build
+        run: cmake --build build/core --config Release --parallel
+
+      - name: Test core behavior
+        run: ctest --test-dir build/core -C Release -R '^core_behavior$' --output-on-failure
+
+      - name: Prepare libraries
+        shell: bash
+        run: |
+          cmake --install build/core --config Release --prefix "$RUNNER_TEMP/core-install"
+          mkdir -p package/include "package/${{ matrix.directory }}"
+          cp "$RUNNER_TEMP/core-install/include/csm_massdata.h" package/include/
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "$RUNNER_TEMP/core-install/${{ matrix.directory }}/csm_massdata.dll" "package/${{ matrix.directory }}/"
+            cp "$RUNNER_TEMP/core-install/${{ matrix.directory }}/csm_massdata.lib" "package/${{ matrix.directory }}/"
+          else
+            cp -L "$RUNNER_TEMP/core-install/linux64/libcsm_massdata.so" "package/${{ matrix.directory }}/libcsm_massdata.so"
+            cp -L "$RUNNER_TEMP/core-install/linux64/libcsm_massdata.so.1" "package/${{ matrix.directory }}/libcsm_massdata.so.1"
+          fi
+          tar -cf "${{ matrix.name }}.tar" -C package .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-library-${{ matrix.name }}
+          path: ${{ matrix.name }}.tar
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: core-library-*
+          path: artifacts
+          merge-multiple: true
+
+      - name: Commit libraries
+        shell: bash
+        run: |
+          if ! git diff --quiet "$GITHUB_SHA" HEAD -- core/src core/include core/CMakeLists.txt; then
+            echo 'Core sources changed since this build; skipping outdated libraries.'
+            exit 0
+          fi
+          for archive in artifacts/*.tar; do
+            tar -xf "$archive" -C addons/MassData-Parameter/lib
+          done
+          git add addons/MassData-Parameter/lib/include/csm_massdata.h \
+            addons/MassData-Parameter/lib/win32 addons/MassData-Parameter/lib/win64 \
+            addons/MassData-Parameter/lib/linux64 addons/MassData-Parameter/lib/linux-arm64
+          if git diff --cached --quiet; then
+            echo 'Libraries are unchanged.'
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'chore: update core libraries'
+          git push origin HEAD:"$GITHUB_REF_NAME"

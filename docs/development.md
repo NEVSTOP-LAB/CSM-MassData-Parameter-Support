@@ -29,6 +29,19 @@ cmake --install build/cmake --config Release --prefix addons/MassData-Parameter/
 
 目录名为 `win32`、`win64`、`linux32` 或 `linux64`，由构建目标决定。已有构建目录可能缓存旧的安装前缀，因此命令显式指定目标目录。每种平台和位数需使用对应的构建目录和工具链。
 
+## 自动发布核心库
+
+工作流首次加入分支时，以及推送包含 `core/src/`、`core/include/` 或 `core/CMakeLists.txt` 变更的提交时，GitHub Actions 在对应 runner 上构建并测试核心库，全部构建成功后将产物提交到同一分支的 `addons/MassData-Parameter/lib/`。工作流使用 GitHub 自动提供的 `GITHUB_TOKEN`，需要仓库允许其写入内容；受保护分支还需要允许该令牌推送。
+
+- Windows x86：`win32/`。
+- Windows x64：`win64/`。
+- Linux x64：`linux64/`。
+- Linux ARM64：`linux-arm64/`。
+
+发布同时更新 `include/csm_massdata.h`。Linux 动态库由 Ubuntu runner 构建，目标系统需要兼容 runner 的 glibc 版本。工作流使用 `GITHUB_TOKEN` 推送的提交不会触发其他依赖 `push` 的 GitHub Actions 工作流。
+
+## 手动交叉编译
+
 Windows 也可使用 Zig 0.14.1 直接调用 C 编译器：
 
 ```powershell
