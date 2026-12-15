@@ -17,4 +17,5 @@
 	<Item Name="CSM - Convert MassData to Argument With DataType.vim" Type="VI" URL="../CSM - Convert MassData to Argument With DataType.vim"/>
 	<Item Name="CSM - MassData Parameter Status.vi" Type="VI" URL="../CSM - MassData Parameter Status.vi"/>
 	<Item Name="CSM - MassData Data Type String.vi" Type="VI" URL="../CSM - MassData Data Type String.vi"/>
+	<Item Name="csm_massdata_libpath.vi" Type="VI" URL="../csm_massdata_libpath.vi"/>
 </Library>
