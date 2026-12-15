@@ -90,6 +90,11 @@ if(BUILD_TESTING)
   set_target_properties(mp_b PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
+  add_executable(lifecycle_worker tests/lifecycle_worker.c)
+  target_link_libraries(lifecycle_worker PRIVATE csm_massdata Threads::Threads)
+  set_target_properties(lifecycle_worker PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
   add_executable(labview_scope tests/scope_launcher.c)
   set_target_properties(labview_scope PROPERTIES
     OUTPUT_NAME labview
@@ -113,6 +118,10 @@ if(BUILD_TESTING)
       COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_labview_scope.py"
               --launcher "$<TARGET_FILE:labview_scope>"
               --a "$<TARGET_FILE:mp_a>" --b "$<TARGET_FILE:mp_b>")
+    add_test(NAME lifecycle
+      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lifecycle.py"
+              --library "$<TARGET_FILE:csm_massdata>"
+              --worker "$<TARGET_FILE:lifecycle_worker>")
     if(NOT WIN32)
       add_test(NAME posix_directory_security
         COMMAND "${Python3_EXECUTABLE}"
@@ -120,7 +129,7 @@ if(BUILD_TESTING)
                 --library "$<TARGET_FILE:csm_massdata>")
       set_tests_properties(posix_directory_security PROPERTIES LABELS integration)
     endif()
-    set_tests_properties(multiprocess cross_language crash_recovery labview_scope
+    set_tests_properties(multiprocess cross_language crash_recovery labview_scope lifecycle
       PROPERTIES LABELS integration)
   endif()
 

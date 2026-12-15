@@ -91,12 +91,14 @@ typedef struct arena_paths_s {
     char dir[1900];
     char control[2048];
     char access[2048];
+    char gate[2048];
     char init[2048];
     char life[2048];
 } arena_paths_t;
 
 typedef struct csm_context_s {
     uint32_t attached;
+    int keep_name;
     char name[CSM_ARENA_NAME_MAX];
     arena_paths_t paths;
     os_file_t life;
@@ -136,6 +138,7 @@ static SRWLOCK g_cache_guard = SRWLOCK_INIT;
 static SRWLOCK g_status_guard = SRWLOCK_INIT;
 static SRWLOCK g_access_guard = SRWLOCK_INIT;
 static os_file_t g_access_file = {INVALID_HANDLE_VALUE};
+static os_file_t g_gate_file = {INVALID_HANDLE_VALUE};
 #else
 static pthread_mutex_t g_attach_guard = PTHREAD_MUTEX_INITIALIZER;
 static pthread_rwlock_t g_local_lock = PTHREAD_RWLOCK_INITIALIZER;
@@ -143,9 +146,11 @@ static pthread_mutex_t g_cache_guard = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_status_guard = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_access_guard = PTHREAD_MUTEX_INITIALIZER;
 static os_file_t g_access_file = {-1};
+static os_file_t g_gate_file = {-1};
 #endif
 static uint32_t g_access_readers;
 static int g_access_file_open;
+static int g_access_draining;
 
 static void cache_guard_lock(void)
 {
@@ -383,20 +388,21 @@ static int wide_to_utf8(const wchar_t *s, char *out, int cap)
     return n > 0;
 }
 
+/* Returns 1 when set and non-empty, 0 when unset or empty, -1 when set but unusable. */
 static int os_getenv(const char *name, char *out, size_t cap)
 {
     wchar_t wname[128];
     wchar_t wvalue[1024];
     DWORD n;
     if (!utf8_to_wide(name, wname, (int)(sizeof(wname) / sizeof(wname[0])))) {
-        return 0;
+        return -1;
     }
     n = GetEnvironmentVariableW(wname, wvalue, (DWORD)(sizeof(wvalue) / sizeof(wvalue[0])));
-    if (n == 0 || n >= sizeof(wvalue) / sizeof(wvalue[0])) {
+    if (n == 0) {
         return 0;
     }
-    if (!wide_to_utf8(wvalue, out, (int)cap)) {
-        return 0;
+    if (n >= sizeof(wvalue) / sizeof(wvalue[0]) || !wide_to_utf8(wvalue, out, (int)cap)) {
+        return -1;
     }
     return 1;
 }
@@ -559,6 +565,39 @@ static int os_unlock_file(os_file_t f)
     return UnlockFileEx(f.handle, 0, 1, 0, &ov) != 0;
 }
 
+/* True when the locked handle still refers to the file currently linked at path. */
+static int os_lock_is_current(os_file_t f, const char *path)
+{
+    BY_HANDLE_FILE_INFORMATION held;
+    BY_HANDLE_FILE_INFORMATION named;
+    os_file_t probe;
+    int same;
+    if (!GetFileInformationByHandle(f.handle, &held) || held.nNumberOfLinks == 0u) {
+        return 0;
+    }
+    if (!os_open_file(path, 0, &probe)) {
+        return 0;
+    }
+    same = GetFileInformationByHandle(probe.handle, &named) &&
+           held.dwVolumeSerialNumber == named.dwVolumeSerialNumber &&
+           held.nFileIndexHigh == named.nFileIndexHigh &&
+           held.nFileIndexLow == named.nFileIndexLow;
+    os_close_file(&probe);
+    return same;
+}
+
+static int os_last_error_transient(void)
+{
+    DWORD error = GetLastError();
+    return error == ERROR_ACCESS_DENIED || error == ERROR_DELETE_PENDING ||
+           error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+}
+
+static void os_sleep_ms(unsigned ms)
+{
+    Sleep((DWORD)ms);
+}
+
 static int os_delete_file(const char *path)
 {
     wchar_t wpath[1024];
@@ -626,6 +665,7 @@ static void os_cleanup_stale_arenas(const char *base, const char *current_leaf)
         char life_path[2048];
         char control_path[2048];
         char access_path[2048];
+        char gate_path[2048];
         os_file_t init = {INVALID_HANDLE_VALUE};
         os_file_t life = {INVALID_HANDLE_VALUE};
         int init_locked = 0;
@@ -642,7 +682,9 @@ static void os_cleanup_stale_arenas(const char *base, const char *current_leaf)
             snprintf(control_path, sizeof(control_path), "%s/control.bin", directory) >=
                 (int)sizeof(control_path) ||
             snprintf(access_path, sizeof(access_path), "%s/access.lock", directory) >=
-                (int)sizeof(access_path)) {
+                (int)sizeof(access_path) ||
+            snprintf(gate_path, sizeof(gate_path), "%s/gate.lock", directory) >=
+                (int)sizeof(gate_path)) {
             continue;
         }
         if (!os_open_file(init_path, 1, &init) ||
@@ -651,7 +693,8 @@ static void os_cleanup_stale_arenas(const char *base, const char *current_leaf)
             continue;
         }
         init_locked = 1;
-        if (!os_open_file(life_path, 1, &life) ||
+        if (!os_lock_is_current(init, init_path) ||
+            !os_open_file(life_path, 1, &life) ||
             os_lock_file(life, 1, 1) != ACQ_OK) {
             os_close_file(&life);
             os_unlock_file(init);
@@ -662,6 +705,7 @@ static void os_cleanup_stale_arenas(const char *base, const char *current_leaf)
         if (os_remove_data_files(directory)) {
             os_delete_file(control_path);
             os_delete_file(access_path);
+            os_delete_file(gate_path);
             os_delete_file(life_path);
             os_delete_file(init_path);
             os_unlock_file(life);
@@ -777,16 +821,17 @@ static uint32_t os_find_labview_pid(void)
 
 #else
 
+/* Returns 1 when set and non-empty, 0 when unset or empty, -1 when set but unusable. */
 static int os_getenv(const char *name, char *out, size_t cap)
 {
     const char *v = getenv(name);
     size_t n;
-    if (v == NULL) {
+    if (v == NULL || v[0] == '\0') {
         return 0;
     }
     n = strlen(v);
     if (n >= cap) {
-        return 0;
+        return -1;
     }
     memcpy(out, v, n + 1u);
     return 1;
@@ -828,6 +873,7 @@ static int os_open_arena_directory(const char *path)
         length = end == NULL ? strlen(cursor) : (size_t)(end - cursor);
         if (length == 0u || length >= sizeof(component)) {
             close(fd);
+            errno = ENAMETOOLONG;
             return 0;
         }
         memcpy(component, cursor, length);
@@ -836,6 +882,7 @@ static int os_open_arena_directory(const char *path)
             if (fstat(fd, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != getuid() ||
                 (st.st_mode & 077u) != 0u) {
                 close(fd);
+                errno = EACCES;
                 return 0;
             }
             g_arena_base_fd = dup(fd);
@@ -872,6 +919,7 @@ static int os_open_arena_directory(const char *path)
         close(fd);
         close(g_arena_base_fd);
         g_arena_base_fd = -1;
+        errno = EACCES;
         return 0;
     }
     g_arena_dir_fd = fd;
@@ -965,6 +1013,36 @@ static int os_unlock_file(os_file_t f)
     return flock(f.fd, LOCK_UN) == 0;
 }
 
+static int os_fd_is_current(int dir_fd, int fd, const char *leaf)
+{
+    struct stat held;
+    struct stat named;
+    return fstat(fd, &held) == 0 && held.st_nlink > 0 &&
+           fstatat(dir_fd, leaf, &named, AT_SYMLINK_NOFOLLOW) == 0 &&
+           held.st_dev == named.st_dev && held.st_ino == named.st_ino;
+}
+
+/* True when the locked descriptor still refers to the file currently linked at path. */
+static int os_lock_is_current(os_file_t f, const char *path)
+{
+    return g_arena_dir_fd >= 0 &&
+           os_fd_is_current(g_arena_dir_fd, f.fd, os_path_basename(path));
+}
+
+static int os_last_error_transient(void)
+{
+    return errno == ENOENT;
+}
+
+static void os_sleep_ms(unsigned ms)
+{
+    struct timespec ts;
+    ts.tv_sec = (time_t)(ms / 1000u);
+    ts.tv_nsec = (long)(ms % 1000u) * 1000000L;
+    while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {
+    }
+}
+
 static int os_delete_file(const char *path)
 {
     return g_arena_dir_fd >= 0 &&
@@ -1007,6 +1085,7 @@ static int os_arena_file_name(const char *name)
 {
     size_t i;
     if (strcmp(name, "control.bin") == 0 || strcmp(name, "access.lock") == 0 ||
+        strcmp(name, "gate.lock") == 0 ||
         strcmp(name, "init.lock") == 0 || strcmp(name, "life.lock") == 0) {
         return 1;
     }
@@ -1076,7 +1155,8 @@ static void os_cleanup_stale_arenas(const char *base, const char *current_leaf)
             close(dir_fd);
             continue;
         }
-        if (flock(life_fd, LOCK_EX | LOCK_NB) != 0) {
+        if (!os_fd_is_current(dir_fd, init_fd, "init.lock") ||
+            flock(life_fd, LOCK_EX | LOCK_NB) != 0) {
             flock(init_fd, LOCK_UN);
             close(init_fd);
             close(life_fd);
@@ -1412,7 +1492,11 @@ static int build_paths(const char *name, arena_paths_t *p)
     char base[1500];
     char runtime[1024];
     char hash[32];
-    if (os_getenv("CSM_MASSDATA_RUNTIME_DIR", runtime, sizeof(runtime)) && runtime[0] != '\0') {
+    int runtime_set = os_getenv("CSM_MASSDATA_RUNTIME_DIR", runtime, sizeof(runtime));
+    if (runtime_set < 0) {
+        return 0;
+    }
+    if (runtime_set > 0) {
 #if defined(_WIN32)
         if (!((runtime[0] != '\0' && runtime[1] == ':' &&
                (runtime[2] == '/' || runtime[2] == '\\')) ||
@@ -1430,7 +1514,7 @@ static int build_paths(const char *name, arena_paths_t *p)
         }
     } else {
 #if defined(_WIN32)
-        if (!os_getenv("LOCALAPPDATA", base, sizeof(base)) || base[0] == '\0') {
+        if (os_getenv("LOCALAPPDATA", base, sizeof(base)) <= 0) {
             return 0;
         }
         {
@@ -1450,7 +1534,7 @@ static int build_paths(const char *name, arena_paths_t *p)
             uid_t uid = getuid();
             struct stat st;
             const char *root = NULL;
-            if (os_getenv("XDG_RUNTIME_DIR", runtime, sizeof(runtime)) && runtime[0] != '\0') {
+            if (os_getenv("XDG_RUNTIME_DIR", runtime, sizeof(runtime)) > 0) {
                 root = runtime[0] == '/' ? runtime : NULL;
             } else if (stat("/dev/shm", &st) == 0 && S_ISDIR(st.st_mode)) {
                 root = "/dev/shm";
@@ -1480,6 +1564,9 @@ static int build_paths(const char *name, arena_paths_t *p)
         return 0;
     }
     if (path_join(p->access, sizeof(p->access), p->dir, "access.lock") == 0) {
+        return 0;
+    }
+    if (path_join(p->gate, sizeof(p->gate), p->dir, "gate.lock") == 0) {
         return 0;
     }
     if (path_join(p->init, sizeof(p->init), p->dir, "init.lock") == 0) {
@@ -1676,21 +1763,47 @@ static void close_life(void)
     }
 }
 
+/* Drops mappings and lock handles without touching locks held through other handles. */
+static void release_process_resources(void)
+{
+    if (g_ctrl_cache.valid) {
+        os_unmap_file(g_ctrl_cache.view, CSM_CONTROL_SIZE);
+    }
+    memset(&g_ctrl_cache, 0, sizeof(g_ctrl_cache));
+    if (g_data_cache.valid) {
+        os_unmap_file(g_data_cache.view, g_data_cache.length);
+    }
+    memset(&g_data_cache, 0, sizeof(g_data_cache));
+    if (g_access_file_open) {
+        os_close_file(&g_access_file);
+        os_close_file(&g_gate_file);
+        g_access_file_open = 0;
+    }
+    g_access_readers = 0u;
+    g_access_draining = 0;
+}
+
 static void detach_at_exit(void)
 {
     if (atomic_load_u32(&g_ctx.attached) == 0u) {
         return;
     }
+#if defined(_WIN32)
+    /* Other threads are already terminated when the module's exit handlers run. */
+    release_process_resources();
+#endif
     close_life();
     {
         os_file_t init;
         if (os_open_file(g_ctx.paths.init, 1, &init)) {
             if (os_lock_file(init, 1, 1) == ACQ_OK) {
                 os_file_t life;
-                if (os_open_file(g_ctx.paths.life, 1, &life)) {
+                if (os_lock_is_current(init, g_ctx.paths.init) &&
+                    os_open_file(g_ctx.paths.life, 1, &life)) {
                     if (os_lock_file(life, 1, 1) == ACQ_OK) {
                         remove_all_arena_data(&g_ctx.paths);
                         os_delete_file(g_ctx.paths.access);
+                        os_delete_file(g_ctx.paths.gate);
                         os_delete_file(g_ctx.paths.life);
                         os_delete_file(g_ctx.paths.init);
                         os_unlock_file(life);
@@ -1709,36 +1822,61 @@ static void detach_at_exit(void)
     }
 }
 
-static csm_massdata_status_t attach_arena(void)
+#if !defined(_WIN32)
+static pthread_once_t g_fork_handlers_once = PTHREAD_ONCE_INIT;
+
+static void fork_prepare(void)
 {
-    char name[CSM_ARENA_NAME_MAX];
+    attach_guard_lock();
+    local_write_lock();
+    access_guard_lock();
+    cache_guard_lock();
+    status_guard_lock();
+}
+
+static void fork_parent(void)
+{
+    status_guard_unlock();
+    cache_guard_unlock();
+    access_guard_unlock();
+    local_write_unlock();
+    attach_guard_unlock();
+}
+
+/* The child shares the parent's open file descriptions; it must reattach with its own. */
+static void fork_child(void)
+{
+    fork_parent();
+    if (atomic_load_u32(&g_ctx.attached) != 0u) {
+        release_process_resources();
+        os_close_file(&g_ctx.life);
+        g_ctx.keep_name = 1;
+        atomic_store_u32(&g_ctx.attached, 0u);
+    }
+}
+
+static void register_fork_handlers(void)
+{
+    pthread_atfork(fork_prepare, fork_parent, fork_child);
+}
+#endif
+
+#define CSM_ATTACH_RETRY      1
+#define CSM_ATTACH_ATTEMPTS   200
+
+static csm_massdata_status_t attach_once(void)
+{
     os_file_t init;
     os_file_t life;
     csm_acquire_result_t ar;
-    if (!os_getenv("CSM_MASSDATA_ARENA", name, sizeof(name)) || name[0] == '\0') {
-        uint32_t scope = os_find_labview_pid();
-        if (scope != 0u) {
-            snprintf(name, sizeof(name), "labview-%lu", (unsigned long)scope);
-        } else {
-            snprintf(name, sizeof(name), "process-%lu",
-                     (unsigned long)os_current_pid());
-        }
-    }
-    if (!arena_name_valid(name)) {
-        return CSM_MASSDATA_ERR_ARENA_NAME;
-    }
-    strcpy(g_ctx.name, name);
-    g_ctx.default_capacity = CSM_MASSDATA_DEFAULT_CACHE_SIZE;
-    if (!build_paths(name, &g_ctx.paths)) {
-        return CSM_MASSDATA_ERR_IO;
-    }
+    int retry;
 #if defined(_WIN32)
     if (!os_ensure_dir_tree(g_ctx.paths.dir)) {
-        return CSM_MASSDATA_ERR_IO;
+        return os_last_error_transient() ? CSM_ATTACH_RETRY : CSM_MASSDATA_ERR_IO;
     }
 #else
     if (!os_open_arena_directory(g_ctx.paths.dir)) {
-        return CSM_MASSDATA_ERR_IO;
+        return os_last_error_transient() ? CSM_ATTACH_RETRY : CSM_MASSDATA_ERR_IO;
     }
 #endif
     {
@@ -1746,15 +1884,22 @@ static csm_massdata_status_t attach_arena(void)
         os_cleanup_stale_arenas(g_ctx.paths.base, leaf == NULL ? g_ctx.paths.dir : leaf + 1);
     }
     if (!os_open_file(g_ctx.paths.init, 1, &init)) {
-        return CSM_MASSDATA_ERR_IO;
+        return os_last_error_transient() ? CSM_ATTACH_RETRY : CSM_MASSDATA_ERR_IO;
     }
     if (os_lock_file(init, 1, 0) != ACQ_OK) {
         os_close_file(&init);
         return CSM_MASSDATA_ERR_IO;
     }
-    if (!os_open_file(g_ctx.paths.life, 1, &life)) {
+    if (!os_lock_is_current(init, g_ctx.paths.init)) {
+        os_unlock_file(init);
         os_close_file(&init);
-        return CSM_MASSDATA_ERR_IO;
+        return CSM_ATTACH_RETRY;
+    }
+    if (!os_open_file(g_ctx.paths.life, 1, &life)) {
+        retry = os_last_error_transient();
+        os_unlock_file(init);
+        os_close_file(&init);
+        return retry ? CSM_ATTACH_RETRY : CSM_MASSDATA_ERR_IO;
     }
     ar = os_lock_file(life, 1, 1);
     if (ar == ACQ_OK) {
@@ -1778,9 +1923,63 @@ static csm_massdata_status_t attach_arena(void)
     }
     os_close_file(&init);
     g_ctx.life = life;
+    return CSM_MASSDATA_OK;
+}
+
+static csm_massdata_status_t attach_arena(void)
+{
+    static int exit_handler_registered = 0;
+    char name[CSM_ARENA_NAME_MAX];
+    csm_massdata_status_t st;
+    int attempt;
+    if (g_ctx.keep_name) {
+        memcpy(name, g_ctx.name, sizeof(name));
+    } else {
+        int arena_set = os_getenv("CSM_MASSDATA_ARENA", name, sizeof(name));
+        if (arena_set < 0) {
+            return CSM_MASSDATA_ERR_ARENA_NAME;
+        }
+        if (arena_set == 0) {
+            uint32_t scope = os_find_labview_pid();
+            if (scope != 0u) {
+                snprintf(name, sizeof(name), "labview-%lu", (unsigned long)scope);
+            } else {
+                snprintf(name, sizeof(name), "process-%lu",
+                         (unsigned long)os_current_pid());
+            }
+        }
+    }
+    if (!arena_name_valid(name)) {
+        return CSM_MASSDATA_ERR_ARENA_NAME;
+    }
+    strcpy(g_ctx.name, name);
+    g_ctx.default_capacity = CSM_MASSDATA_DEFAULT_CACHE_SIZE;
+    if (!build_paths(name, &g_ctx.paths)) {
+        return CSM_MASSDATA_ERR_IO;
+    }
+    for (attempt = 1;; attempt++) {
+        st = attach_once();
+        if (st != CSM_ATTACH_RETRY) {
+            break;
+        }
+        if (attempt >= CSM_ATTACH_ATTEMPTS) {
+            return CSM_MASSDATA_ERR_IO;
+        }
+        os_sleep_ms(attempt < 10 ? 1u : 10u);
+    }
+    if (st != CSM_MASSDATA_OK) {
+        return st;
+    }
+    g_ctx.keep_name = 0;
     atomic_store_u32(&g_ctx.attached, 1u);
     os_pin_library();
-    atexit(detach_at_exit);
+    if (!exit_handler_registered) {
+        exit_handler_registered = 1;
+        atexit(detach_at_exit);
+    }
+#if !defined(_WIN32)
+    pthread_once(&g_fork_handlers_once, register_fork_handlers);
+#endif
     return CSM_MASSDATA_OK;
 }
 
@@ -1811,34 +2010,81 @@ typedef struct access_guard_s {
     int exclusive;
 } access_guard_t;
 
-static csm_massdata_status_t acquire_access(int exclusive, int wait, access_guard_t *g)
+static int open_access_files(void)
+{
+    if (g_access_file_open) {
+        return 1;
+    }
+    if (!os_open_file(g_ctx.paths.access, 1, &g_access_file)) {
+        return 0;
+    }
+    if (!os_open_file(g_ctx.paths.gate, 1, &g_gate_file)) {
+        os_close_file(&g_access_file);
+        return 0;
+    }
+    g_access_file_open = 1;
+    return 1;
+}
+
+/*
+ * Writers hold the gate lock exclusively while waiting for the access lock. Readers pass the
+ * gate before taking or joining the process's shared access lock, so waiting writers are not
+ * starved. All operations on the two handles run under access_guard.
+ */
+static csm_massdata_status_t acquire_access(int exclusive, access_guard_t *g)
 {
     csm_acquire_result_t r;
     g->locked = 0;
     g->exclusive = exclusive;
-    access_guard_lock();
-    if (!g_access_file_open) {
-        if (!os_open_file(g_ctx.paths.access, 1, &g_access_file)) {
+    for (;;) {
+        access_guard_lock();
+        if (!open_access_files()) {
             access_guard_unlock();
             return CSM_MASSDATA_ERR_IO;
         }
-        g_access_file_open = 1;
-    }
-    if (exclusive) {
-        r = os_lock_file(g_access_file, 1, wait ? 0 : 1);
-        if (r != ACQ_OK) {
-            access_guard_unlock();
-            return CSM_MASSDATA_ERR_IO;
-        }
-    } else {
-        if (g_access_readers == 0u) {
-            r = os_lock_file(g_access_file, 0, wait ? 0 : 1);
+        if (exclusive) {
+            if (os_lock_file(g_gate_file, 1, 0) != ACQ_OK) {
+                access_guard_unlock();
+                return CSM_MASSDATA_ERR_IO;
+            }
+            r = os_lock_file(g_access_file, 1, 0);
+            os_unlock_file(g_gate_file);
             if (r != ACQ_OK) {
                 access_guard_unlock();
                 return CSM_MASSDATA_ERR_IO;
             }
+            break;
         }
-        g_access_readers++;
+        if (g_access_readers == 0u) {
+            if (os_lock_file(g_gate_file, 0, 0) != ACQ_OK) {
+                access_guard_unlock();
+                return CSM_MASSDATA_ERR_IO;
+            }
+            r = os_lock_file(g_access_file, 0, 0);
+            os_unlock_file(g_gate_file);
+            if (r != ACQ_OK) {
+                access_guard_unlock();
+                return CSM_MASSDATA_ERR_IO;
+            }
+            g_access_draining = 0;
+            g_access_readers = 1u;
+            break;
+        }
+        if (!g_access_draining) {
+            r = os_lock_file(g_gate_file, 0, 1);
+            if (r == ACQ_OK) {
+                os_unlock_file(g_gate_file);
+                g_access_readers++;
+                break;
+            }
+            if (r != ACQ_BUSY) {
+                access_guard_unlock();
+                return CSM_MASSDATA_ERR_IO;
+            }
+            g_access_draining = 1;
+        }
+        access_guard_unlock();
+        os_sleep_ms(1u);
     }
     g->locked = 1;
     access_guard_unlock();
@@ -2218,7 +2464,7 @@ static csm_massdata_status_t encode_data(const void *data,
         return st;
     }
     local_write_lock();
-    st = acquire_access(1, 1, &guard);
+    st = acquire_access(1, &guard);
     if (st != CSM_MASSDATA_OK) {
         local_write_unlock();
         return st;
@@ -2292,7 +2538,7 @@ static csm_massdata_status_t encode_data(const void *data,
     }
     committed = h;
     committed.state = 0u;
-    committed.seq++;
+    committed.seq = pending.seq + 1u;
     committed.write_total = new_total;
     committed.floor = new_floor;
     committed.pending_start = 0u;
@@ -2329,7 +2575,7 @@ csm_massdata_status_t CSM_ConfigMassDataParameterCacheSize(size_t size)
         return st;
     }
     local_write_lock();
-    st = acquire_access(1, 1, &guard);
+    st = acquire_access(1, &guard);
     if (st != CSM_MASSDATA_OK) {
         local_write_unlock();
         return st;
@@ -2460,7 +2706,7 @@ csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
         int exclusive = recovered_exclusive;
         if (!exclusive) {
             local_read_lock();
-            st = acquire_access(0, 1, &guard);
+            st = acquire_access(0, &guard);
             if (st != CSM_MASSDATA_OK) {
                 local_read_unlock();
                 return st;
@@ -2491,7 +2737,7 @@ csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
             }
         } else {
             local_write_lock();
-            st = acquire_access(1, 1, &guard);
+            st = acquire_access(1, &guard);
             if (st != CSM_MASSDATA_OK) {
                 local_write_unlock();
                 return st;
@@ -2579,7 +2825,7 @@ csm_massdata_status_t CSM_MassDataResolveArgument(const char *argument, size_t *
         } else {
             local_read_lock();
         }
-        st = acquire_access(exclusive ? 1 : 0, 1, &guard);
+        st = acquire_access(exclusive ? 1 : 0, &guard);
         if (st != CSM_MASSDATA_OK) {
             if (exclusive) {
                 local_write_unlock();
@@ -2672,7 +2918,7 @@ csm_massdata_status_t CSM_MassDataParameterStatus(csm_massdata_operation_t *acti
         return st;
     }
     local_read_lock();
-    st = acquire_access(0, 1, &guard);
+    st = acquire_access(0, &guard);
     if (st != CSM_MASSDATA_OK) {
         local_read_unlock();
         return st;
@@ -2685,7 +2931,7 @@ csm_massdata_status_t CSM_MassDataParameterStatus(csm_massdata_operation_t *acti
         release_access(&guard);
         local_read_unlock();
         local_write_lock();
-        st = acquire_access(1, 1, &guard);
+        st = acquire_access(1, &guard);
         if (st == CSM_MASSDATA_OK) {
             st = ensure_clean_exclusive(&ctrl, &h);
             if (st == CSM_MASSDATA_OK) {
@@ -2736,7 +2982,7 @@ csm_massdata_status_t CSM_MassDataGetArenaInfo(uint64_t *capacity,
         return st;
     }
     local_read_lock();
-    st = acquire_access(0, 1, &guard);
+    st = acquire_access(0, &guard);
     if (st != CSM_MASSDATA_OK) {
         local_read_unlock();
         return st;
@@ -2769,7 +3015,7 @@ csm_massdata_status_t CSM_MassDataGetArenaInfo(uint64_t *capacity,
     release_access(&guard);
     local_read_unlock();
     local_write_lock();
-    st = acquire_access(1, 1, &guard);
+    st = acquire_access(1, &guard);
     if (st == CSM_MASSDATA_OK) {
         st = ensure_clean_exclusive(&ctrl, &h);
         if (st == CSM_MASSDATA_OK) {
