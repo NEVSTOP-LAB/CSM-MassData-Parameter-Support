@@ -41,11 +41,7 @@
 		<Item Name="help" Type="Folder" URL="../help">
 			<Property Name="NI.DISK" Type="Bool">true</Property>
 		</Item>
-		<Item Name="CSM MassData Status Message.vi" Type="VI" URL="../.tmp/CSM MassData Status Message.vi"/>
 		<Item Name="CSM-MassData-Parameter-Support.vipb" Type="Document" URL="../CSM-MassData-Parameter-Support.vipb"/>
-		<Item Name="lvai_exec_state.vi" Type="VI" URL="/C/Users/yaoli.NI/AppData/Local/Temp/LabVIEWMCP/helpers/lvai_exec_state.vi"/>
-		<Item Name="lvai_run_and_read_typed.vi" Type="VI" URL="/C/Users/yaoli.NI/AppData/Local/Temp/LabVIEWMCP/helpers/lvai_run_and_read_typed.vi"/>
-		<Item Name="lvpane_probe.vi" Type="VI" URL="/C/Users/yaoli.NI/AppData/Local/Temp/LabVIEWMCP/helpers/lvpane_probe.vi"/>
 		<Item Name="Dependencies" Type="Dependencies"/>
 		<Item Name="Build Specifications" Type="Build">
 			<Item Name="massdataInlvlibp.lvlibp" Type="Packed Library">
