@@ -18,6 +18,12 @@ FGV 替换和公开 VI 改造由项目维护者完成。本仓库提供核心、
 - `Size`、`Start` 和操作记录的 LabVIEW 类型必须继续满足现有 VI 的连接器。逻辑游标增长后如何映射到旧记录字段需要按公开 VI 的实际行为确定，不能直接截断。
 - FGV 的共享库调用路径按 Windows `.dll` 和 Linux `.so` 分别部署，不能引用开发机的绝对路径。
 
+## 错误转换
+
+[CSM MassData Status to Error.vi](../example/5.%20multi-language/labview/CSM%20MassData%20Status%20to%20Error.vi) 接收 C 接口的 I32 状态码和 `error in`，输出 `error out`。已有错误优先；状态码为 0 时原样传递输入，包括警告。状态码 -1 至 -9 分别映射为 LabVIEW 错误码 500001 至 500009，其他非零值映射为 500000；新错误的 source 包含原始状态码和对应的中文说明。ABI 版本返回值不是状态码，不应传入该 VI。
+
+该 VI 由 LabVIEW 2026 工具链生成，尚未验证 LabVIEW 2017 兼容性。
+
 ## 当前状态
 
 共享核心的测试环境和示例运行条件已经具备。LabVIEW MCP 服务和它启动的 LabVIEW 运行在低完整性级别，需要用户临时目录允许低完整性写入；本机已完成该环境配置。核心和示例不依赖位于该 LabVIEW 实例内的原 FGV 状态。
