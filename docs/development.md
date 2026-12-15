@@ -91,7 +91,7 @@ dotnet test _test\csharp\_test\vs\CsmMassData.Tests.sln
 
 - CMake 配置和 CTest 入口未在本机执行，实际构建使用上面的 Zig 命令。
 - MSTest 测试因 MSTest 包无法还原而没有执行，C# 检查程序覆盖了公开接口的基本路径。
-- LabVIEW VI 替换和 LabVIEW 验收，见 [labview.md](labview.md)。
+- LabVIEW VI 替换和 LabVIEW 验收尚未开始，见 [labview.md](labview.md)。LabVIEW MCP 的运行环境已经可以启动和连接 LabVIEW。
 - Python Node 和 LabVIEW .NET 节点验收。
 - Linux 共享库没有在 Linux 上运行，Linux RT 目标没有验证。
 - 跨进程并发争用和尾延迟尚未测量，见 [performance.md](performance.md)。
