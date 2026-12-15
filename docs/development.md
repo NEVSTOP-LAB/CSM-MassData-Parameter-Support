@@ -138,7 +138,7 @@ ctest --test-dir build/core -L native --output-on-failure
 
 ## 当前验证状态
 
-GitHub Actions 的 Core CI 已在 `ubuntu-latest` 和 `windows-latest` 上通过上述配置、构建、原生 C/C++ 测试、跨进程与恢复测试、MSTest、Python 测试、示例检查和基准。Windows 10 本机另外通过：
+GitHub Actions 的 Core CI 已在 `ubuntu-latest`、`ubuntu-24.04-arm` 和 `windows-latest` 上通过上述配置、构建、原生 C/C++ 测试、跨进程与恢复测试、MSTest、Python 测试、示例检查和基准。ARM64 job 已通过 Linux 用户态构建、测试和基准。Windows 10 本机另外通过：
 
 - 核心行为测试。
 - 独立 C++17 测试，验证功能库与核心双向读写及覆盖判定。
