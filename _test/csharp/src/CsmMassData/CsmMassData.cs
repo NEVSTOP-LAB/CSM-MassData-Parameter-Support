@@ -115,13 +115,21 @@ public static class CsmMassData
         string[] names = OperatingSystem.IsWindows()
             ? new[] { "csm_massdata.dll" }
             : new[] { "libcsm_massdata.so", "libcsm_massdata.so.1" };
-        string baseDirectory = AppContext.BaseDirectory;
-        foreach (string name in names)
+        string? assemblyDirectory = Path.GetDirectoryName(assembly.Location);
+        foreach (string? directory in new[] { AppContext.BaseDirectory, assemblyDirectory })
         {
-            string candidate = Path.Combine(baseDirectory, name);
-            if (File.Exists(candidate) && NativeLibrary.TryLoad(candidate, out IntPtr handle))
+            if (string.IsNullOrEmpty(directory))
             {
-                return handle;
+                continue;
+            }
+
+            foreach (string name in names)
+            {
+                string candidate = Path.Combine(directory, name);
+                if (File.Exists(candidate) && NativeLibrary.TryLoad(candidate, out IntPtr handle))
+                {
+                    return handle;
+                }
             }
         }
 
