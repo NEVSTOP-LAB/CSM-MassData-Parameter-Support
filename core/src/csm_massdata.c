@@ -2185,8 +2185,8 @@ static csm_massdata_status_t encode_data(const void *data,
 {
     access_guard_t guard;
     control_map_t ctrl;
-    data_map_t data_map;
-    csm_header_t h;
+    data_map_t data_map = {0};
+    csm_header_t h = {0};
     csm_header_t pending;
     csm_header_t committed;
     csm_massdata_status_t st;

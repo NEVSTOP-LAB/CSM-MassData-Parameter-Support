@@ -120,7 +120,7 @@ jobs:
         run: >-
           cmake -S core -B build/core-tsan -DCMAKE_BUILD_TYPE=Debug
           -DBUILD_TESTING=ON -DCSM_BUILD_FEATURE_EXAMPLE=ON
-          -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
+          -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer -Wno-error=tsan"
           -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
           -DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=thread
           -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread

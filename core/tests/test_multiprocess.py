@@ -22,7 +22,7 @@ def run_case(exe_a: pathlib.Path, exe_b: pathlib.Path, size: int) -> None:
     with tempfile.TemporaryDirectory(prefix="csm-mp-") as tmp:
         tmp_path = pathlib.Path(tmp)
         runtime = tmp_path / "runtime"
-        runtime.mkdir()
+        runtime.mkdir(mode=0o700)
         env = os.environ.copy()
         env["CSM_MASSDATA_ARENA"] = f"mp-test-{os.getpid()}-{size}"
         env["CSM_MASSDATA_RUNTIME_DIR"] = str(runtime)

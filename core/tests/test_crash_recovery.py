@@ -48,7 +48,7 @@ def main() -> int:
 
     with _TempDir(prefix="csm-crash-") as directory:
         runtime = directory / "runtime"
-        runtime.mkdir()
+        runtime.mkdir(mode=0o700)
         os.environ["CSM_MASSDATA_LIBRARY"] = str(pathlib.Path(args.library).resolve())
         os.environ["CSM_MASSDATA_RUNTIME_DIR"] = str(runtime)
         os.environ["CSM_MASSDATA_ARENA"] = f"crash-test-{os.getpid()}"

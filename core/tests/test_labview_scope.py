@@ -18,7 +18,7 @@ def main() -> int:
         with tempfile.TemporaryDirectory(prefix="csm-scope-") as tmp:
             directory = pathlib.Path(tmp)
             runtime = directory / "runtime"
-            runtime.mkdir()
+            runtime.mkdir(mode=0o700)
             env = os.environ.copy()
             env.pop("CSM_MASSDATA_ARENA", None)
             env["CSM_MASSDATA_RUNTIME_DIR"] = str(runtime)

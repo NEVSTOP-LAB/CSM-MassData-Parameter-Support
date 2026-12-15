@@ -20,7 +20,7 @@ def run_pair(library: pathlib.Path, c_exe: pathlib.Path, csharp_dll: pathlib.Pat
     with tempfile.TemporaryDirectory(prefix="csm-cs-") as tmp:
         directory = pathlib.Path(tmp)
         runtime = directory / "runtime"
-        runtime.mkdir()
+        runtime.mkdir(mode=0o700)
         env = os.environ.copy()
         env["CSM_MASSDATA_LIBRARY"] = str(library)
         env["CSM_MASSDATA_RUNTIME_DIR"] = str(runtime)
