@@ -10,7 +10,7 @@ import pathlib
 import sys
 import time
 
-_ROOT = pathlib.Path(__file__).resolve().parents[2]
+_ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "_test" / "python"))
 
 from csm_massdata import (  # noqa: E402

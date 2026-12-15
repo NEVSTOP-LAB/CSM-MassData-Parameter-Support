@@ -4,13 +4,13 @@ on:
   push:
     paths:
       - 'core/**'
-      - 'examples/**'
+      - 'example/5. multi-language/**'
       - '_test/**'
       - '.github/workflows/core-ci.yml'
   pull_request:
     paths:
       - 'core/**'
-      - 'examples/**'
+      - 'example/5. multi-language/**'
       - '_test/**'
       - '.github/workflows/core-ci.yml'
   workflow_dispatch:
@@ -92,14 +92,14 @@ jobs:
 
       - name: .NET build
         run: |
-          dotnet build examples/csharp/CsmFeature.Demo/CsmFeature.Demo.csproj -c Release --nologo
+          dotnet build "example/5. multi-language/csharp/CsmFeature.Demo/CsmFeature.Demo.csproj" -c Release --nologo
           dotnet build core/tests/csharp/CsmMassDataCheck.csproj -c Release --nologo
 
       - name: .NET tests
         run: dotnet test _test/csharp/_test/vs/CsmMassData.Tests.sln -c Release --nologo
 
       - name: Example cross-language checks
-        run: python core/tests/test_examples.py --csharp-demo examples/csharp/CsmFeature.Demo/bin/Release/net8.0/CsmFeature.Demo.dll
+        run: python core/tests/test_examples.py --csharp-demo "example/5. multi-language/csharp/CsmFeature.Demo/bin/Release/net8.0/CsmFeature.Demo.dll"
 
       - name: Benchmarks
         run: python core/tests/run_benchmarks.py --csharp-check core/tests/csharp/bin/Release/net8.0/CsmMassDataCheck.dll --output-dir benchmark-results

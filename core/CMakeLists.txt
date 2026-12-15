@@ -22,9 +22,10 @@ set_target_properties(csm_massdata PROPERTIES
 
 option(CSM_BUILD_FEATURE_EXAMPLE "Build the native feature example library" OFF)
 if(CSM_BUILD_FEATURE_EXAMPLE)
-  add_library(csm_feature SHARED "${CMAKE_CURRENT_SOURCE_DIR}/../examples/native/csm_feature.c")
+  add_library(csm_feature SHARED
+    "${CMAKE_CURRENT_SOURCE_DIR}/../example/5. multi-language/native/csm_feature.c")
   target_include_directories(csm_feature PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/../examples/native")
+    "${CMAKE_CURRENT_SOURCE_DIR}/../example/5. multi-language/native")
   target_compile_definitions(csm_feature PRIVATE CSM_FEATURE_BUILD)
   target_link_libraries(csm_feature PRIVATE csm_massdata)
   set_target_properties(csm_feature PROPERTIES
@@ -96,7 +97,7 @@ if(BUILD_TESTING)
     enable_language(CXX)
     add_executable(test_native_cpp tests/test_native_cpp.cpp)
     target_include_directories(test_native_cpp PRIVATE
-      "${CMAKE_CURRENT_SOURCE_DIR}/../examples/native")
+      "${CMAKE_CURRENT_SOURCE_DIR}/../example/5. multi-language/native")
     target_link_libraries(test_native_cpp PRIVATE csm_feature csm_massdata)
     set_target_properties(test_native_cpp PROPERTIES
       CXX_STANDARD 17

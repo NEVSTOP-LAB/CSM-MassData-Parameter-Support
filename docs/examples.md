@@ -29,7 +29,7 @@ $env:CSM_MASSDATA_ARENA = "my-session"
 
 ## 原生功能动态库
 
-文件在 `examples/native/`：
+文件在 [example/5. multi-language/native/](../example/5.%20multi-language/native/)：
 
 - `csm_feature.h`：C/C++ 可包含的导出声明。
 - `csm_feature.c`：调用共享核心的实现。
@@ -48,7 +48,8 @@ $env:CSM_MASSDATA_ARENA = "my-session"
 
 ```powershell
 zig cc -target x86_64-windows-gnu -std=c11 -O2 -DCSM_FEATURE_BUILD `
-  -Icore\include -Iexamples\native -shared examples\native\csm_feature.c `
+  -Icore\include "-Iexample\5. multi-language\native" -shared `
+  "example\5. multi-language\native\csm_feature.c" `
   build\win64\libcsm_massdata.dll.a -o build\win64\csm_feature.dll `
   -Wl,--out-implib,build\win64\libcsm_feature.dll.a
 ```
@@ -64,7 +65,7 @@ zig cc -target x86_64-windows-gnu -std=c11 -O2 -DCSM_FEATURE_BUILD `
 
 ## C# 功能程序集
 
-`examples/csharp/CsmFeature` 是可在 LabVIEW .NET 节点中加载的 `net8.0` 类库，提供：
+[example/5. multi-language/csharp/CsmFeature](../example/5.%20multi-language/csharp/CsmFeature/) 是可在 LabVIEW .NET 节点中加载的 `net8.0` 类库，提供：
 
 - `WriteText(string)`、`ReadText(string)`
 - `WriteBytes(byte[])`、`ReadBytes(string)`
@@ -72,7 +73,7 @@ zig cc -target x86_64-windows-gnu -std=c11 -O2 -DCSM_FEATURE_BUILD `
 它调用 `_test/csharp/src/CsmMassData` 的绑定。构建并准备运行时文件：
 
 ```powershell
-dotnet build examples\csharp\CsmFeature.Demo\CsmFeature.Demo.csproj
+dotnet build "example\5. multi-language\csharp\CsmFeature.Demo\CsmFeature.Demo.csproj"
 ```
 
 在 LabVIEW 中加载 `CsmFeature.dll` 时，确认同一目录或运行时搜索路径中存在 `CsmMassData.dll` 和与进程位数匹配的 `csm_massdata.dll`。绑定会从环境变量、当前应用目录和程序集目录查找核心库。LabVIEW 需要支持 .NET (Core) 8，例如 2025 Q1 及更高版本。
@@ -80,14 +81,14 @@ dotnet build examples\csharp\CsmFeature.Demo\CsmFeature.Demo.csproj
 命令行演示可验证两种使用方式：
 
 ```powershell
-dotnet examples\csharp\CsmFeature.Demo\bin\Debug\net8.0\CsmFeature.Demo.dll
-dotnet examples\csharp\CsmFeature.Demo\bin\Debug\net8.0\CsmFeature.Demo.dll write c:\temp\a.arg "hello"
-dotnet examples\csharp\CsmFeature.Demo\bin\Debug\net8.0\CsmFeature.Demo.dll read c:\temp\a.arg
+dotnet "example\5. multi-language\csharp\CsmFeature.Demo\bin\Debug\net8.0\CsmFeature.Demo.dll"
+dotnet "example\5. multi-language\csharp\CsmFeature.Demo\bin\Debug\net8.0\CsmFeature.Demo.dll" write c:\temp\a.arg "hello"
+dotnet "example\5. multi-language\csharp\CsmFeature.Demo\bin\Debug\net8.0\CsmFeature.Demo.dll" read c:\temp\a.arg
 ```
 
 ## Python 与 Python Node
 
-`examples/python/csm_feature.py` 提供可由 Python Node 调用的函数：
+[example/5. multi-language/python/csm_feature.py](../example/5.%20multi-language/python/csm_feature.py) 提供可由 Python Node 调用的函数：
 
 - `write_text(text)`、`read_text(argument)`
 - `write_bytes(data)`、`read_bytes(argument)`
@@ -97,15 +98,15 @@ dotnet examples\csharp\CsmFeature.Demo\bin\Debug\net8.0\CsmFeature.Demo.dll read
 直接运行：
 
 ```powershell
-python examples\python\csm_feature.py
+python "example\5. multi-language\python\csm_feature.py"
 ```
 
 命令行模式与 C# 演示一致：
 
 ```powershell
-python examples\python\csm_feature.py write c:\temp\a.arg "hello"
-python examples\python\csm_feature.py write-hold c:\temp\a.arg c:\temp\a.done "hello"
-python examples\python\csm_feature.py read c:\temp\a.arg
+python "example\5. multi-language\python\csm_feature.py" write c:\temp\a.arg "hello"
+python "example\5. multi-language\python\csm_feature.py" write-hold c:\temp\a.arg c:\temp\a.done "hello"
+python "example\5. multi-language\python\csm_feature.py" read c:\temp\a.arg
 ```
 
 Python Node 的 Python 进程如果是该 LabVIEW 实例派生的子进程，默认区域会自动一致；如果它由共享宿主或其他实例启动，需要给 Python 和 LabVIEW 两侧设置相同的 `CSM_MASSDATA_ARENA`。

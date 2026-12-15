@@ -67,6 +67,7 @@ MassData Support 基于以下简单而有效的原理：
 2. 在前面板显示 MassData 缓存状态
 3. 在非 CSM 框架中使用 MassData
 4. 在 CSM 框架中使用 MassData
+5. 与 C/C++、C#、Python 共享 MassData（[说明](docs/examples.md)）
 
 ## 开发环境
 

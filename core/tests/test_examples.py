@@ -29,11 +29,12 @@ def main() -> int:
     library = str(pathlib.Path(args.library).resolve())
     native = str(pathlib.Path(args.native).resolve())
     demo_dll = str(pathlib.Path(args.csharp_demo).resolve())
-    python_example = root / "examples" / "python" / "csm_feature.py"
+    example_dir = root / "example" / "5. multi-language"
+    python_example = example_dir / "python" / "csm_feature.py"
 
     os.environ["CSM_MASSDATA_LIBRARY"] = library
     os.environ["CSM_MASSDATA_ARENA"] = f"examples-test-{os.getpid()}"
-    sys.path.insert(0, str(root / "examples" / "python"))
+    sys.path.insert(0, str(example_dir / "python"))
     import csm_feature  # noqa: E402
 
     feature = ctypes.CDLL(native)

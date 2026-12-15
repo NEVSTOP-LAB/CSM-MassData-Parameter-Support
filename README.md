@@ -67,6 +67,7 @@ See the example folder for demonstrations of:
 2. Displaying MassData cache status on the front panel
 3. Using MassData in non-CSM frameworks
 4. Using MassData with CSM
+5. Sharing MassData with C/C++, C# and Python ([guide](docs/examples.md))
 
 ## Development Environment
 
