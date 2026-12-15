@@ -191,7 +191,6 @@ GitHub Actions 的 Core CI 已在 `ubuntu-latest`、`ubuntu-24.04-arm` 和 `wind
 
 不在本次范围或尚未验证：
 
-- FGV 和公开 VI 的替换由项目维护者完成，替换约束见 [labview.md](labview.md)。
 - Python Node 与 LabVIEW .NET 节点的实际加载未执行，只验证了对应的 Python 和 .NET 8 示例及跨进程共享。
 - 32 位 LabVIEW、32 位 Python 和 32 位 .NET 运行时未实际运行。
 - Windows 删除退出前解除映射的差异只在不支持 POSIX 删除语义的文件系统（如旧版 Windows、SMB 共享）上可见，本机未复现。

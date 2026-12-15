@@ -11,6 +11,6 @@
 | [examples.md](examples.md) | 原生功能库、C# 程序集和 Python 模块的调用示例 |
 | [development.md](development.md) | 构建、测试命令和当前验证状态 |
 | [performance.md](performance.md) | 已测载荷、语言路径、结果和环境条件 |
-| [labview.md](labview.md) | 已核实的 VI 结构和替换约束 |
+| [labview.md](labview.md) | 公开 VI、FGV 与共享核心的接入方式和错误转换 |
 
-FGV 替换由项目维护者另行完成；本仓库的示例和核心不修改 LabVIEW VI。开发文档列出的未验证项目不能视为已交付能力。
+公开 VI 与 FGV 已接入共享核心，接入方式和条件禁用符号要求见 [labview.md](labview.md)。开发文档列出的未验证项目不能视为已交付能力。

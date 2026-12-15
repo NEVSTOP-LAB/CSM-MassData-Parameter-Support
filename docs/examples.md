@@ -1,6 +1,6 @@
 # 调用 DLL 的示例
 
-这些示例只调用共享核心。它们不修改 LabVIEW 的 FGV 或公开 VI；FGV 替换由项目维护者另行完成。
+这些示例只调用共享核心。共享核心同样用于 `addons/MassData-Parameter/` 中的公开 VI 与 FGV 替换，接入方式见 [labview.md](labview.md)。
 
 示例和核心必须使用同一份动态库实例。一个进程只加载一份匹配位数的核心库，进程内各语言绑定共享该实例；跨进程通过相同区域名通信。
 
@@ -125,4 +125,4 @@ Python Node 的 Python 进程如果是该 LabVIEW 实例派生的子进程，默
 - 在名为 `labview.exe` 的测试父进程下，无显式区域名的两个子进程解析到同一实例区域并完成双向读写，同位数和混合位数都通过。
 - C# 和 Python 各自的独立演示通过。
 
-这些没有改动或验证 LabVIEW 内的 FGV；公开 VI 的连接器行为由负责替换的代码保证。
+以上验证覆盖原生功能库、Python 与 C# 绑定以及跨进程共享；LabVIEW 公开 VI 与 FGV 的接入方式见 [labview.md](labview.md)。
