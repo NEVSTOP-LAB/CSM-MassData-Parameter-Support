@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 project(csm_massdata C)
 
+find_package(Threads REQUIRED)
+
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
@@ -8,8 +10,13 @@ set(CMAKE_C_EXTENSIONS OFF)
 add_library(csm_massdata SHARED src/csm_massdata.c)
 target_include_directories(csm_massdata PUBLIC include)
 target_compile_definitions(csm_massdata PRIVATE CSM_MASSDATA_BUILD)
+target_link_libraries(csm_massdata PRIVATE Threads::Threads)
+if(MSVC)
+  target_compile_options(csm_massdata PRIVATE /W4 /WX)
+else()
+  target_compile_options(csm_massdata PRIVATE -Wall -Wextra -Werror)
+endif()
 if(NOT WIN32)
-  target_link_libraries(csm_massdata PRIVATE pthread)
   target_link_options(csm_massdata PRIVATE -Wl,-z,nodelete)
   set_target_properties(csm_massdata PROPERTIES C_VISIBILITY_PRESET hidden)
 endif()
@@ -59,7 +66,7 @@ endif()
 include(CTest)
 if(BUILD_TESTING)
   add_executable(test_core tests/test_core.c)
-  target_link_libraries(test_core PRIVATE csm_massdata)
+  target_link_libraries(test_core PRIVATE csm_massdata Threads::Threads)
   set_target_properties(test_core PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
   add_test(NAME core_behavior COMMAND "$<TARGET_FILE:test_core>")
@@ -106,6 +113,13 @@ if(BUILD_TESTING)
       COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_labview_scope.py"
               --launcher "$<TARGET_FILE:labview_scope>"
               --a "$<TARGET_FILE:mp_a>" --b "$<TARGET_FILE:mp_b>")
+    if(NOT WIN32)
+      add_test(NAME posix_directory_security
+        COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_posix_directory_security.py"
+                --library "$<TARGET_FILE:csm_massdata>")
+      set_tests_properties(posix_directory_security PROPERTIES LABELS integration)
+    endif()
     set_tests_properties(multiprocess cross_language crash_recovery labview_scope
       PROPERTIES LABELS integration)
   endif()

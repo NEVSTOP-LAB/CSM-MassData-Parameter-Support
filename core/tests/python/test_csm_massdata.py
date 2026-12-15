@@ -36,6 +36,7 @@ from csm_massdata import (  # noqa: E402  (path manipulation must come first)
     CSM_MassDataDataTypeString,
     CSM_MassDataParameterStatus,
     CsmMassDataStatus,
+    _status,
 )
 
 
@@ -173,10 +174,15 @@ class CsmMassDataTests(unittest.TestCase):
                              msg=f"data_type should be rejected: {bad!r}")
             self.assertEqual(arg, "")
 
-        # 数据类型超长时返回 BUFFER_TOO_SMALL（与 C 端常量一致）
+        # 数据类型超长时返回 INVALID_ARG。
         too_long = "x" * CSM_MASSDATA_MAX_DATATYPE_LEN
         status, arg = CSM_ConvertMassDataToArgumentWithDataType(b"x", too_long)
-        self.assertEqual(status, CsmMassDataStatus.ERR_BUFFER_TOO_SMALL)
+        self.assertEqual(status, CsmMassDataStatus.ERR_INVALID_ARG)
+
+    def test_unknown_status_is_preserved(self) -> None:
+        status = _status(-1234)
+        self.assertEqual(int(status), -1234)
+        self.assertEqual(status.name, "UNKNOWN_-1234")
 
     # 测试：编码后的引用字符串长度受 ``CSM_MASSDATA_MAX_ARGUMENT_LEN`` 约束
     def test_argument_length_bound(self) -> None:
@@ -248,6 +254,13 @@ class CsmMassDataTests(unittest.TestCase):
         self.assertEqual(status, CsmMassDataStatus.ERR_BUFFER_TOO_SMALL)
         self.assertEqual(dtype, "")
 
+    def test_decode_rejects_size_above_core_limit(self) -> None:
+        status, data = CSM_ConvertArgumentToMassData(
+            "<MassData>Start:0;Size:1073741825"
+        )
+        self.assertEqual(status, CsmMassDataStatus.ERR_CACHE_TOO_SMALL)
+        self.assertEqual(data, b"")
+
     # 测试：传入 ``memoryview`` / ``bytearray`` 时不会被多余拷贝破坏数据
     def test_accepts_bytearray_and_memoryview(self) -> None:
         ba = bytearray(b"hello world")
@@ -263,6 +276,13 @@ class CsmMassDataTests(unittest.TestCase):
         status, restored = CSM_ConvertArgumentToMassData(arg)
         self.assertEqual(status, CsmMassDataStatus.OK)
         self.assertEqual(restored, bytes(mv))
+
+        reversed_view = memoryview(b"abcdef")[::-1]
+        status, arg = CSM_ConvertMassDataToArgument(reversed_view)
+        self.assertEqual(status, CsmMassDataStatus.OK)
+        status, restored = CSM_ConvertArgumentToMassData(arg)
+        self.assertEqual(status, CsmMassDataStatus.OK)
+        self.assertEqual(restored, b"fedcba")
 
 
 if __name__ == "__main__":

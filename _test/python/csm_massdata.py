@@ -5,7 +5,7 @@
 
 库路径由 ``CSM_MASSDATA_LIBRARY`` 指定；未设置时尝试仓库本地构建目录，
 最后交给系统动态库搜索。区域名由 ``CSM_MASSDATA_ARENA`` 在进程首次使用
-核心前指定，默认使用 ``default``。
+核心前指定；未设置时，核心按最近的 LabVIEW 父进程或当前进程确定默认区域。
 """
 
 from __future__ import annotations
@@ -14,11 +14,13 @@ import ctypes
 import enum
 import os
 import pathlib
+import re
 import struct
 import sys
 from typing import Optional, Tuple, Union
 
 CSM_MASSDATA_DEFAULT_CACHE_SIZE: int = 50 * 1024 * 1024
+_MAX_CACHE_SIZE: int = 1024 * 1024 * 1024
 CSM_MASSDATA_MAX_ARGUMENT_LEN: int = 256
 CSM_MASSDATA_MAX_DATATYPE_LEN: int = 128
 
@@ -36,6 +38,15 @@ class CsmMassDataStatus(enum.IntEnum):
     ERR_IO = -7
     ERR_ABI_MISMATCH = -8
     ERR_ARENA_NAME = -9
+
+    @classmethod
+    def _missing_(cls, value: object) -> "CsmMassDataStatus | None":
+        if not isinstance(value, int):
+            return None
+        unknown = int.__new__(cls, value)
+        unknown._name_ = f"UNKNOWN_{value}"
+        unknown._value_ = value
+        return unknown
 
 
 class CsmMassDataOperation:
@@ -149,10 +160,7 @@ _lib.CSM_MassDataGetArenaInfo.restype = ctypes.c_int
 
 
 def _status(value: int) -> CsmMassDataStatus:
-    try:
-        return CsmMassDataStatus(value)
-    except ValueError:
-        return CsmMassDataStatus.ERR_IO
+    return CsmMassDataStatus(value)
 
 
 def _coerce_data(
@@ -166,7 +174,7 @@ def _coerce_data(
         view = memoryview(data)
     except TypeError:
         return None
-    if view.itemsize != 1 or view.ndim != 1:
+    if (view.itemsize != 1 or view.ndim != 1) and view.c_contiguous:
         try:
             view = view.cast("B")
         except TypeError:
@@ -178,7 +186,7 @@ def _buffer_pointer(view: memoryview):
     if view.nbytes == 0:
         return None, None
     if view.readonly:
-        if isinstance(view.obj, bytes) and view.nbytes == len(view.obj):
+        if view.c_contiguous and isinstance(view.obj, bytes) and view.nbytes == len(view.obj):
             text = view.obj
         else:
             text = view.tobytes()
@@ -206,7 +214,7 @@ def _encode(
             return CsmMassDataStatus.ERR_INVALID_ARG, ""
         encoded_type = data_type.encode("utf-8")
         if len(encoded_type) + 1 > CSM_MASSDATA_MAX_DATATYPE_LEN:
-            return CsmMassDataStatus.ERR_BUFFER_TOO_SMALL, ""
+            return CsmMassDataStatus.ERR_INVALID_ARG, ""
         if any(ch in data_type for ch in ";<>"):
             return CsmMassDataStatus.ERR_INVALID_ARG, ""
 
@@ -259,24 +267,49 @@ def CSM_ConvertArgumentToMassData(argument: str) -> Tuple[CsmMassDataStatus, byt
     if not isinstance(argument, str):
         return CsmMassDataStatus.ERR_INVALID_ARG, b""
     encoded = argument.encode("utf-8")
-    size = ctypes.c_size_t()
-    result = _lib.CSM_MassDataResolveArgument(encoded, ctypes.byref(size))
-    if result != 0:
-        return _status(result), b""
-    required = size.value
-    buffer = ctypes.create_string_buffer(required) if required else None
-    out_size = ctypes.c_size_t()
-    result = _lib.CSM_ConvertArgumentToMassData(
-        encoded,
-        buffer if buffer is not None else None,
-        required,
-        ctypes.byref(out_size),
+    match = re.fullmatch(
+        r"<MassData>Start:([0-9]+);Size:([0-9]+)(?:;DataType:[^;<>]*)?",
+        argument,
     )
-    if result != 0:
+    if match is None:
+        size = ctypes.c_size_t()
+        result = _lib.CSM_MassDataResolveArgument(encoded, ctypes.byref(size))
         return _status(result), b""
-    if out_size.value == 0:
-        return CsmMassDataStatus.OK, b""
-    return CsmMassDataStatus.OK, ctypes.string_at(buffer, out_size.value)
+
+    start_digits = match.group(1).lstrip("0") or "0"
+    digits = match.group(2).lstrip("0") or "0"
+    if any(
+        len(value) > 20
+        or (len(value) == 20 and value > "18446744073709551615")
+        for value in (start_digits, digits)
+    ):
+        return CsmMassDataStatus.ERR_PARSE, b""
+    required = int(digits)
+    if required > ctypes.c_size_t(-1).value:
+        return CsmMassDataStatus.ERR_PARSE, b""
+    if required > _MAX_CACHE_SIZE:
+        return CsmMassDataStatus.ERR_CACHE_TOO_SMALL, b""
+
+    for _ in range(2):
+        try:
+            buffer = ctypes.create_string_buffer(required) if required else None
+        except (MemoryError, OverflowError):
+            return CsmMassDataStatus.ERR_NO_MEMORY, b""
+        out_size = ctypes.c_size_t()
+        result = _lib.CSM_ConvertArgumentToMassData(
+            encoded,
+            buffer if buffer is not None else None,
+            required,
+            ctypes.byref(out_size),
+        )
+        if result == 0:
+            if out_size.value == 0:
+                return CsmMassDataStatus.OK, b""
+            return CsmMassDataStatus.OK, ctypes.string_at(buffer, out_size.value)
+        if result != CsmMassDataStatus.ERR_BUFFER_TOO_SMALL or out_size.value <= required:
+            return _status(result), b""
+        required = out_size.value
+    return CsmMassDataStatus.ERR_BUFFER_TOO_SMALL, b""
 
 
 def CSM_MassDataDataTypeString(

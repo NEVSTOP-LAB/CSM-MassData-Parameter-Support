@@ -8,11 +8,23 @@
 
 #if defined(_WIN32)
 #include <process.h>
+#include <windows.h>
 #define getpid _getpid
 #define set_env(name, value) _putenv_s(name, value)
+#define THREAD_RETURN DWORD WINAPI
+#define THREAD_ARG LPVOID
+#define THREAD_RETURN_VALUE return 0
+typedef HANDLE core_thread_t;
+typedef DWORD (WINAPI *core_thread_entry_t)(LPVOID);
 #else
+#include <pthread.h>
 #include <unistd.h>
 #define set_env(name, value) setenv(name, value, 1)
+#define THREAD_RETURN void *
+#define THREAD_ARG void *
+#define THREAD_RETURN_VALUE return NULL
+typedef pthread_t core_thread_t;
+typedef void *(*core_thread_entry_t)(void *);
 #endif
 
 #define CHECK(cond)                                                          \
@@ -125,6 +137,138 @@ static int test_config_invalidates(void)
     return 0;
 }
 
+static int test_same_capacity_preserves_data(void)
+{
+    unsigned char payload[32];
+    unsigned char out[32];
+    char argument[CSM_MASSDATA_MAX_ARGUMENT_LEN];
+    size_t out_size = 0;
+    size_t i;
+    for (i = 0; i < sizeof(payload); i++) {
+        payload[i] = (unsigned char)(i * 11u + 3u);
+    }
+    CHECK(CSM_ConfigMassDataParameterCacheSize(1024) == CSM_MASSDATA_OK);
+    CHECK(CSM_ConvertMassDataToArgument(payload, sizeof(payload), argument,
+                                        sizeof(argument)) == CSM_MASSDATA_OK);
+    CHECK(CSM_ConfigMassDataParameterCacheSize(1024) == CSM_MASSDATA_OK);
+    CHECK(CSM_ConvertArgumentToMassData(argument, out, sizeof(out), &out_size) ==
+          CSM_MASSDATA_OK);
+    CHECK(out_size == sizeof(payload));
+    CHECK(memcmp(out, payload, sizeof(payload)) == 0);
+    return 0;
+}
+
+typedef struct concurrent_test_s {
+    char argument[CSM_MASSDATA_MAX_ARGUMENT_LEN];
+    unsigned char expected[64];
+#if defined(_WIN32)
+    volatile LONG failed;
+#else
+    int failed;
+#endif
+} concurrent_test_t;
+
+static void mark_thread_failure(concurrent_test_t *test)
+{
+#if defined(_WIN32)
+    InterlockedExchange(&test->failed, 1);
+#else
+    __atomic_store_n(&test->failed, 1, __ATOMIC_RELAXED);
+#endif
+}
+
+static int thread_failed(const concurrent_test_t *test)
+{
+#if defined(_WIN32)
+    return InterlockedCompareExchange((volatile LONG *)&test->failed, 0, 0) != 0;
+#else
+    return __atomic_load_n(&test->failed, __ATOMIC_RELAXED) != 0;
+#endif
+}
+
+static THREAD_RETURN concurrent_reader(THREAD_ARG opaque)
+{
+      concurrent_test_t *test = (concurrent_test_t *)opaque;
+      unsigned char out[64];
+      size_t out_size;
+      int i;
+      for (i = 0; i < 500; i++) {
+            if (CSM_ConvertArgumentToMassData(test->argument, out, sizeof(out), &out_size) !=
+                        CSM_MASSDATA_OK ||
+                  out_size != sizeof(test->expected) ||
+                  memcmp(out, test->expected, sizeof(test->expected)) != 0) {
+                  mark_thread_failure(test);
+                  break;
+            }
+      }
+      THREAD_RETURN_VALUE;
+}
+
+static THREAD_RETURN concurrent_writer(THREAD_ARG opaque)
+{
+      concurrent_test_t *test = (concurrent_test_t *)opaque;
+      unsigned char payload[64];
+      char argument[CSM_MASSDATA_MAX_ARGUMENT_LEN];
+      int i;
+      for (i = 0; i < 500; i++) {
+            memset(payload, i & 0xFF, sizeof(payload));
+            if (CSM_ConvertMassDataToArgument(payload, sizeof(payload), argument,
+                                                              sizeof(argument)) != CSM_MASSDATA_OK) {
+                  mark_thread_failure(test);
+                  break;
+            }
+      }
+      THREAD_RETURN_VALUE;
+}
+
+static int start_core_thread(core_thread_t *thread,
+                             core_thread_entry_t entry,
+                             void *context)
+{
+#if defined(_WIN32)
+    *thread = CreateThread(NULL, 0, entry, context, 0, NULL);
+    return *thread != NULL;
+#else
+    return pthread_create(thread, NULL, entry, context) == 0;
+#endif
+}
+
+static void join_core_thread(core_thread_t thread)
+{
+#if defined(_WIN32)
+    WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
+#else
+    pthread_join(thread, NULL);
+#endif
+}
+
+static int test_concurrent_reads_and_writes(void)
+{
+    concurrent_test_t test;
+    core_thread_t readers[4];
+    core_thread_t writer;
+    size_t i;
+    for (i = 0; i < sizeof(test.expected); i++) {
+        test.expected[i] = (unsigned char)(i * 7u + 1u);
+    }
+    test.failed = 0;
+    CHECK(CSM_ConfigMassDataParameterCacheSize(1024u * 1024u) == CSM_MASSDATA_OK);
+    CHECK(CSM_ConvertMassDataToArgument(test.expected, sizeof(test.expected),
+                                        test.argument, sizeof(test.argument)) ==
+          CSM_MASSDATA_OK);
+    CHECK(start_core_thread(&writer, concurrent_writer, &test));
+    for (i = 0; i < sizeof(readers) / sizeof(readers[0]); i++) {
+        CHECK(start_core_thread(&readers[i], concurrent_reader, &test));
+    }
+    join_core_thread(writer);
+    for (i = 0; i < sizeof(readers) / sizeof(readers[0]); i++) {
+        join_core_thread(readers[i]);
+    }
+    CHECK(!thread_failed(&test));
+    return 0;
+}
+
 static int expect_parse_error(const char *argument)
 {
     unsigned char out[8];
@@ -139,9 +283,14 @@ static int test_errors_and_empty(void)
     char data_type[CSM_MASSDATA_MAX_DATATYPE_LEN];
     char duplicate[CSM_MASSDATA_MAX_ARGUMENT_LEN];
     char too_long[CSM_MASSDATA_MAX_DATATYPE_LEN + 2u];
+            char tiny_argument[2];
     unsigned char data[8];
     unsigned char out[8];
+            csm_massdata_operation_t read_op;
+            csm_massdata_operation_t write_op;
+            csm_massdata_operation_t previous_write;
     size_t out_size = 0;
+        size_t cache = 0;
     size_t i;
 
     for (i = 0; i < sizeof(data); i++) {
@@ -151,9 +300,19 @@ static int test_errors_and_empty(void)
     CHECK(CSM_ConfigMassDataParameterCacheSize(16) == CSM_MASSDATA_OK);
     CHECK(CSM_ConvertMassDataToArgument(data, sizeof(data), argument, sizeof(argument)) ==
           CSM_MASSDATA_OK);
+    CHECK(CSM_MassDataParameterStatus(&read_op, &write_op, &cache) == CSM_MASSDATA_OK);
+    previous_write = write_op;
+    CHECK(CSM_ConvertMassDataToArgument(data, sizeof(data), tiny_argument,
+                                        sizeof(tiny_argument)) ==
+          CSM_MASSDATA_ERR_BUFFER_TOO_SMALL);
+    CHECK(CSM_MassDataParameterStatus(&read_op, &write_op, &cache) == CSM_MASSDATA_OK);
+    CHECK(write_op.start == previous_write.start && write_op.size == previous_write.size);
     CHECK(CSM_ConvertArgumentToMassData(argument, out, 4, &out_size) ==
           CSM_MASSDATA_ERR_BUFFER_TOO_SMALL);
     CHECK(out_size == sizeof(data));
+    CHECK(CSM_ConvertArgumentToMassData(argument, out, sizeof(out), &out_size) ==
+          CSM_MASSDATA_OK);
+    CHECK(memcmp(data, out, sizeof(data)) == 0);
     CHECK(CSM_ConvertArgumentToMassData(argument, NULL, 0, &out_size) ==
           CSM_MASSDATA_ERR_INVALID_ARG);
     CHECK(CSM_ConvertMassDataToArgument(data, 32, argument, sizeof(argument)) ==
@@ -167,7 +326,7 @@ static int test_errors_and_empty(void)
     too_long[sizeof(too_long) - 1u] = '\0';
     CHECK(CSM_ConvertMassDataToArgumentWithDataType(data, 1, too_long, argument,
                                                     sizeof(argument)) ==
-          CSM_MASSDATA_ERR_BUFFER_TOO_SMALL);
+          CSM_MASSDATA_ERR_INVALID_ARG);
     CHECK(CSM_ConvertMassDataToArgument(NULL, 0, argument, sizeof(argument)) ==
           CSM_MASSDATA_OK);
     CHECK(strstr(argument, "Size:0") != NULL);
@@ -208,6 +367,12 @@ int main(void)
     if (test_config_invalidates() != 0) {
         return 1;
     }
+      if (test_same_capacity_preserves_data() != 0) {
+            return 1;
+      }
+      if (test_concurrent_reads_and_writes() != 0) {
+            return 1;
+      }
     if (test_errors_and_empty() != 0) {
         return 1;
     }

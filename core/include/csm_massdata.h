@@ -23,7 +23,9 @@ extern "C" {
 #define CSM_MASSDATA_MAX_ARGUMENT_LEN     256u
 #define CSM_MASSDATA_MAX_DATATYPE_LEN     128u
 
-typedef enum csm_massdata_status_e {
+typedef int32_t csm_massdata_status_t;
+
+enum {
     CSM_MASSDATA_OK                   =  0,
     CSM_MASSDATA_ERR_INVALID_ARG      = -1,
     CSM_MASSDATA_ERR_BUFFER_TOO_SMALL = -2,
@@ -34,7 +36,7 @@ typedef enum csm_massdata_status_e {
     CSM_MASSDATA_ERR_IO               = -7,
     CSM_MASSDATA_ERR_ABI_MISMATCH     = -8,
     CSM_MASSDATA_ERR_ARENA_NAME       = -9
-} csm_massdata_status_t;
+};
 
 typedef struct csm_massdata_operation_s {
     uint64_t start;

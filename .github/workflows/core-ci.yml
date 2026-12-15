@@ -109,3 +109,24 @@ jobs:
           name: benchmark-results-${{ matrix.os }}
           path: benchmark-results
           if-no-files-found: error
+
+  thread-sanitizer:
+    name: Linux ThreadSanitizer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure instrumented core
+        run: >-
+          cmake -S core -B build/core-tsan -DCMAKE_BUILD_TYPE=Debug
+          -DBUILD_TESTING=ON -DCSM_BUILD_FEATURE_EXAMPLE=ON
+          -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
+          -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
+          -DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=thread
+          -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread
+
+      - name: Build instrumented core
+        run: cmake --build build/core-tsan --parallel
+
+      - name: Run instrumented native tests
+        run: ctest --test-dir build/core-tsan -L native --output-on-failure

@@ -11,7 +11,7 @@
 
 ## 构建核心
 
-需要支持 C11 的编译器和 CMake 3.16 或更新版本。Linux 还需要 pthread。
+需要支持 C11 的编译器和 CMake 3.16 或更新版本。CMake 通过 `Threads::Threads` 查找平台线程库。
 
 ```bash
 cmake -S core -B build/cmake -DBUILD_TESTING=ON
@@ -43,7 +43,7 @@ zig cc -target x86_64-linux-gnu -std=c11 -O2 -fPIC -pthread `
   -o build/linux64/libcsm_massdata.so
 ```
 
-32 位 Windows 目标使用 `-target x86-windows-gnu` 并输出到 `build/win32`；32 位 Linux 使用 `-target x86-linux-gnu` 和 `build/linux32`。核心的共享记录跨位数一致，但 32 位进程必须能映射整个数据区。
+32 位 Windows 目标使用 `-target x86-windows-gnu` 并输出到 `build/win32`；32 位 Linux 使用 `-target x86-linux-gnu` 和 `build/linux32`。核心区域容量上限为 1 GiB；32 位进程仍必须能映射整个数据区。
 
 Linux RT 目标需要使用实际设备或目标 SDK 的工具链，不能在 x86 Linux 桌面上代替验证。
 
@@ -85,6 +85,12 @@ python core\tests\test_labview_scope.py --launcher build\win64\labview.exe `
   --a build\win64\mp_a.exe --b build\win64\mp_b.exe
 ```
 
+POSIX 目录安全测试预建宽权限区域目录和符号链接，确认核心拒绝附加：
+
+```bash
+python core/tests/test_posix_directory_security.py --library build/linux64/libcsm_massdata.so
+```
+
 跨位数用例把一个 32 位工作进程和一个 64 位工作进程放进同一个显式区域：
 
 ```powershell
@@ -116,6 +122,8 @@ dotnet test core\tests\csharp\mstest\CsmMassData.Tests.sln -c Release
 - 跨进程和恢复测试步骤（CTest 标签 `integration`）：进程通信、强制终止恢复、实例范围和混合位数。
 - 标准 MSTest、Python 绑定测试和示例跨语言检查。
 - C、Python、C# 基准，结果作为 workflow artifact 上传。
+- Linux ThreadSanitizer 构建和原生并发测试。
+- POSIX 目录权限与符号链接拒绝测试。
 
 `native_cpp` 在 `BUILD_TESTING` 和 `CSM_BUILD_FEATURE_EXAMPLE` 同时开启时构建，分别验证功能库写后核心读取、核心写后功能库读取和已覆盖参数被拒绝。
 

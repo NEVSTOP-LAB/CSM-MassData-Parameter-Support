@@ -106,6 +106,16 @@ public class CsmMassDataTests
         AssertParseError("<MassData>Start:99999999999999999999;Size:0"); // 溢出 ulong
     }
 
+    /// <summary>测试：超过核心容量上限的引用在分配前被拒绝。</summary>
+    [TestMethod]
+    public void Decode_SizeAboveCoreLimit_Throws()
+    {
+        var exception = Assert.ThrowsExactly<CsmMassDataException>(
+            () => Csm.MassData.CsmMassData.ConvertArgumentToMassData(
+                "<MassData>Start:0;Size:1073741825"));
+        Assert.AreEqual(CsmMassDataStatus.CacheTooSmall, exception.Status);
+    }
+
     /// <summary>测试：旧数据被环形缓冲区覆盖后，应抛出 Overwritten 异常。</summary>
     [TestMethod]
     public void Overwrite_Detection()
@@ -175,6 +185,11 @@ public class CsmMassDataTests
                 () => Csm.MassData.CsmMassData.ConvertMassDataToArgumentWithDataType(data, bad));
             Assert.AreEqual(CsmMassDataStatus.InvalidArgument, ex.Status);
         }
+
+        string tooLong = new('x', Csm.MassData.CsmMassData.MaxDataTypeLength);
+        var lengthException = Assert.ThrowsExactly<CsmMassDataException>(
+            () => Csm.MassData.CsmMassData.ConvertMassDataToArgumentWithDataType(data, tooLong));
+        Assert.AreEqual(CsmMassDataStatus.InvalidArgument, lengthException.Status);
     }
 
     /// <summary>测试：空数据的编码 / 解码。</summary>

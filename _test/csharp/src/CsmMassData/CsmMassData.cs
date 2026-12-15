@@ -2,6 +2,7 @@
 // MIT 许可证 —— 详见仓库根目录的 LICENSE 文件。
 // </copyright>
 
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -78,6 +79,9 @@ public static class CsmMassData
 
     private const string LibraryName = "csm_massdata";
     private const int AbiVersion = 1;
+    private const ulong MaxCacheSize = 1024UL * 1024UL * 1024UL;
+    private static readonly object AbiVersionLock = new();
+    private static int abiVersionValidated;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeOperation
@@ -89,10 +93,6 @@ public static class CsmMassData
     static CsmMassData()
     {
         NativeLibrary.SetDllImportResolver(typeof(CsmMassData).Assembly, ResolveLibrary);
-        if (CSM_MassDataGetAbiVersion() != AbiVersion)
-        {
-            throw new InvalidOperationException("csm_massdata ABI 版本与 C# 绑定不一致。");
-        }
     }
 
     private static IntPtr ResolveLibrary(
@@ -106,10 +106,15 @@ public static class CsmMassData
         }
 
         string? configured = Environment.GetEnvironmentVariable("CSM_MASSDATA_LIBRARY");
-        if (!string.IsNullOrEmpty(configured) &&
-            NativeLibrary.TryLoad(configured, out IntPtr configuredHandle))
+        if (!string.IsNullOrEmpty(configured))
         {
-            return configuredHandle;
+            if (NativeLibrary.TryLoad(configured, out IntPtr configuredHandle))
+            {
+                return configuredHandle;
+            }
+
+            throw new DllNotFoundException(
+                $"CSM_MASSDATA_LIBRARY 指向的核心库无法加载：{configured}");
         }
 
         string[] names = OperatingSystem.IsWindows()
@@ -165,11 +170,6 @@ public static class CsmMassData
         out nuint dataSize);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern unsafe int CSM_MassDataResolveArgument(
-        byte* argument,
-        out nuint dataSize);
-
-    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern unsafe int CSM_MassDataDataTypeString(
         byte* argument,
         byte* argumentDup,
@@ -186,6 +186,7 @@ public static class CsmMassData
     /// <summary>配置共享区域容量，丢弃所有参与者当前使用的数据。</summary>
     public static void ConfigMassDataParameterCacheSize(int size)
     {
+        EnsureAbiVersion();
         if (size <= 0)
         {
             throw new CsmMassDataException(
@@ -235,40 +236,59 @@ public static class CsmMassData
             throw new CsmMassDataException(CsmMassDataStatus.ParseError, "参数包含 NUL 字符。");
         }
 
+        EnsureAbiVersion();
         byte[] text = Encoding.UTF8.GetBytes(argument + "\0");
-        nuint size;
-        fixed (byte* textPtr = text)
+        ulong parsedSize = ParseArgumentSize(argument);
+        if (parsedSize > MaxCacheSize)
         {
-            ThrowIfError(CSM_MassDataResolveArgument(textPtr, out size));
+            throw new CsmMassDataException(
+                CsmMassDataStatus.CacheTooSmall,
+                $"参数 Size 字段为 {parsedSize}，超出核心支持的最大容量。");
         }
 
-        if (size > (nuint)Array.MaxLength)
+        if (parsedSize > (ulong)Array.MaxLength)
         {
             throw new CsmMassDataException(
                 CsmMassDataStatus.ParseError,
-                $"参数 Size 字段为 {(ulong)size}，超出当前运行时支持的最大数组长度。");
+                $"参数 Size 字段为 {parsedSize}，超出当前运行时支持的最大数组长度。");
         }
 
-        byte[] result = new byte[(int)size];
-        nuint copied;
-        fixed (byte* textPtr = text)
-        fixed (byte* resultPtr = result)
+        byte[] result = new byte[(int)parsedSize];
+        for (int attempt = 0; attempt < 2; attempt++)
         {
-            ThrowIfError(CSM_ConvertArgumentToMassData(
-                textPtr,
-                resultPtr,
-                (nuint)result.Length,
-                out copied));
+            nuint copied;
+            int status;
+            fixed (byte* textPtr = text)
+            fixed (byte* resultPtr = result)
+            {
+                status = CSM_ConvertArgumentToMassData(
+                    textPtr,
+                    resultPtr,
+                    (nuint)result.Length,
+                    out copied);
+            }
+
+            if (status == (int)CsmMassDataStatus.BufferTooSmall &&
+                copied > (nuint)result.Length && copied <= (nuint)Array.MaxLength)
+            {
+                result = new byte[(int)copied];
+                continue;
+            }
+
+            ThrowIfError(status);
+            if (copied != (nuint)result.Length)
+            {
+                throw new CsmMassDataException(
+                    CsmMassDataStatus.IoError,
+                    $"核心返回了 {copied} 字节，与请求的大小 {result.Length} 不一致。");
+            }
+
+            return result;
         }
 
-        if (copied != size)
-        {
-            throw new CsmMassDataException(
-                CsmMassDataStatus.IoError,
-                $"核心返回了 {copied} 字节，与已校验的大小 {(ulong)size} 不一致。");
-        }
-
-        return result;
+        throw new CsmMassDataException(
+            CsmMassDataStatus.BufferTooSmall,
+            "共享数据大小在读取期间持续变化。");
     }
 
     public static string MassDataDataTypeString(string argument)
@@ -285,6 +305,7 @@ public static class CsmMassData
             throw new CsmMassDataException(CsmMassDataStatus.ParseError, "参数包含 NUL 字符。");
         }
 
+        EnsureAbiVersion();
         byte[] text = Encoding.UTF8.GetBytes(argument + "\0");
         byte[] dataType = new byte[MaxDataTypeLength];
         int status;
@@ -324,21 +345,28 @@ public static class CsmMassData
         out CsmMassDataOperation activeWrite,
         out int cacheSize)
     {
+        EnsureAbiVersion();
         ThrowIfError(CSM_MassDataParameterStatus(
             out NativeOperation read,
             out NativeOperation write,
             out nuint cache));
         activeRead = new CsmMassDataOperation(read.Start, read.Size);
         activeWrite = new CsmMassDataOperation(write.Start, write.Size);
-        cacheSize = cache > int.MaxValue ? int.MaxValue : (int)cache;
+        if (cache > int.MaxValue)
+        {
+            throw new OverflowException($"共享区域容量 {cache} 超出 Int32 范围。");
+        }
+
+        cacheSize = (int)cache;
     }
 
     private static unsafe string Encode(ReadOnlySpan<byte> data, string? dataType)
     {
+        EnsureAbiVersion();
         if (dataType is not null && Encoding.UTF8.GetByteCount(dataType) + 1 > MaxDataTypeLength)
         {
             throw new CsmMassDataException(
-                CsmMassDataStatus.BufferTooSmall,
+                CsmMassDataStatus.InvalidArgument,
                 "dataType 超过最大长度。");
         }
 
@@ -380,5 +408,55 @@ public static class CsmMassData
 
         CsmMassDataStatus code = (CsmMassDataStatus)status;
         throw new CsmMassDataException(code, $"MassData 操作失败：{code} ({status})。");
+    }
+
+    private static void EnsureAbiVersion()
+    {
+        if (Volatile.Read(ref abiVersionValidated) != 0)
+        {
+            return;
+        }
+
+        lock (AbiVersionLock)
+        {
+            if (abiVersionValidated != 0)
+            {
+                return;
+            }
+
+            uint version = CSM_MassDataGetAbiVersion();
+            if (version != AbiVersion)
+            {
+                throw new CsmMassDataException(
+                    CsmMassDataStatus.AbiMismatch,
+                    "csm_massdata ABI 版本与 C# 绑定不一致。");
+            }
+
+            Volatile.Write(ref abiVersionValidated, 1);
+        }
+    }
+
+    private static ulong ParseArgumentSize(string argument)
+    {
+        const string prefix = "<MassData>Start:";
+        const string sizeLabel = ";Size:";
+        if (!argument.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            throw new CsmMassDataException(CsmMassDataStatus.ParseError, "参数格式无效。");
+        }
+
+        int separator = argument.IndexOf(sizeLabel, prefix.Length, StringComparison.Ordinal);
+        int valueStart = separator + sizeLabel.Length;
+        int valueEnd = argument.IndexOf(';', valueStart);
+        if (separator < 0 || !ulong.TryParse(
+                argument.AsSpan(valueStart, (valueEnd < 0 ? argument.Length : valueEnd) - valueStart),
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out ulong size))
+        {
+            throw new CsmMassDataException(CsmMassDataStatus.ParseError, "参数 Size 字段无效。");
+        }
+
+        return size;
     }
 }
