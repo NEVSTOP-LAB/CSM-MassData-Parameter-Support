@@ -79,6 +79,7 @@ jobs:
           echo "CSM_MASSDATA_LIBRARY=$(find -L "$CORE" -name libcsm_massdata.so -type f | head -n 1)" >> "$GITHUB_ENV"
           echo "CSM_FEATURE_LIBRARY=$(find "$CORE" -name libcsm_feature.so -type f | head -n 1)" >> "$GITHUB_ENV"
           echo "CSM_BENCH_CORE=$(find "$CORE" -name bench_core -type f | head -n 1)" >> "$GITHUB_ENV"
+          echo "CSM_BENCH_CONTENTION=$(find "$CORE" -name bench_contention_worker -type f | head -n 1)" >> "$GITHUB_ENV"
 
       - name: Locate build outputs (Windows)
         if: runner.os == 'Windows'
@@ -107,6 +108,10 @@ jobs:
 
       - name: Benchmarks
         run: python core/tests/run_benchmarks.py --csharp-check core/tests/csharp/bin/Release/net8.0/CsmMassDataCheck.dll --output-dir benchmark-results
+
+      - name: Cross-process contention benchmark (Linux)
+        if: runner.os == 'Linux'
+        run: python core/tests/bench_contention.py --worker "$CSM_BENCH_CONTENTION" --output-dir benchmark-results
 
       - uses: actions/upload-artifact@v4
         with:

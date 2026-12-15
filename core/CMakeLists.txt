@@ -78,6 +78,11 @@ if(BUILD_TESTING)
   set_target_properties(bench_core PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
+  add_executable(bench_contention_worker tests/bench_contention_worker.c)
+  target_link_libraries(bench_contention_worker PRIVATE csm_massdata)
+  set_target_properties(bench_contention_worker PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
   add_executable(mp_worker tests/mp_worker.c)
   target_link_libraries(mp_worker PRIVATE csm_massdata)
   set_target_properties(mp_worker PROPERTIES
