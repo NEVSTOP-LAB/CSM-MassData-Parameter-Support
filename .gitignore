@@ -30,3 +30,4 @@
 build/
 .zig-cache/
 .0-1·--+
+.tmp/
