@@ -115,7 +115,7 @@ dotnet test core\tests\csharp\mstest\CsmMassData.Tests.sln -c Release
 
 ## CI
 
-`.github/workflows/core-ci.yml` 在 `ubuntu-latest` 和 `windows-latest` 上使用托管运行器执行：
+`.github/workflows/core-ci.yml` 在 `ubuntu-latest`、`ubuntu-24.04-arm` 和 `windows-latest` 上使用托管运行器执行：
 
 - CMake 配置和 Release 构建。
 - 独立的 Native C/C++ 测试步骤：`core_behavior` 和 `native_cpp`（CTest 标签 `native`）。
@@ -124,6 +124,7 @@ dotnet test core\tests\csharp\mstest\CsmMassData.Tests.sln -c Release
 - C、Python、C# 基准，结果作为 workflow artifact 上传。
 - Linux ThreadSanitizer 构建和原生并发测试。
 - POSIX 目录权限与符号链接拒绝测试。
+- Linux ARM64 job 覆盖 ARM64 Linux 用户态构建、原生/跨进程测试、Python/.NET 绑定和示例。
 
 `native_cpp` 在 `BUILD_TESTING` 和 `CSM_BUILD_FEATURE_EXAMPLE` 同时开启时构建，分别验证功能库写后核心读取、核心写后功能库读取和已覆盖参数被拒绝。
 
@@ -155,5 +156,5 @@ GitHub Actions 的 Core CI 已在 `ubuntu-latest` 和 `windows-latest` 上通过
 - FGV 和公开 VI 的替换由项目维护者完成，替换约束见 [labview.md](labview.md)。
 - Python Node 与 LabVIEW .NET 节点的实际加载未执行，只验证了对应的 Python 和 .NET 8 示例及跨进程共享。
 - 32 位 LabVIEW、32 位 Python 和 32 位 .NET 运行时未实际运行。
-- Linux RT 目标没有运行验证；Linux 桌面通过 `ubuntu-latest` 运行验证。
+- Linux RT 目标没有运行验证；`ubuntu-24.04-arm` 只覆盖 ARM64 Linux 用户态，不代表树莓派硬件、NI Linux RT、专有驱动或实时调度行为。
 - 跨进程并发争用和尾延迟尚未测量，见 [performance.md](performance.md)。
