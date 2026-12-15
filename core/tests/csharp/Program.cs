@@ -88,17 +88,8 @@ internal static class Program
             CsmMassData.ConfigMassDataParameterCacheSize(32);
             string first = CsmMassData.ConvertMassDataToArgument(new byte[] { 1, 2, 3, 4 });
             CsmMassData.ConvertMassDataToArgument(new byte[32]);
-            bool overwritten = false;
-            try
-            {
-                CsmMassData.ConvertArgumentToMassData(first);
-            }
-            catch (CsmMassDataException ex)
-            {
-                overwritten = ex.Status == CsmMassDataStatus.Overwritten;
-            }
-
-            Check(overwritten, "overwrite status");
+            byte[] overwritten = CsmMassData.ConvertArgumentToMassData(first);
+            Check(overwritten.AsSpan().SequenceEqual(new byte[4]), "overwritten data");
 
             CsmMassData.ConfigMassDataParameterCacheSize(16);
             bool tooSmall = false;
@@ -124,18 +115,18 @@ internal static class Program
 
             Check(parseError, "parse error status");
             long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
-            bool staleOverwritten = false;
+            bool invalidSize = false;
             try
             {
                 CsmMassData.ConvertArgumentToMassData("<MassData>Start:0;Size:268435456");
             }
             catch (CsmMassDataException ex)
             {
-                staleOverwritten = ex.Status == CsmMassDataStatus.Overwritten;
+                invalidSize = ex.Status == CsmMassDataStatus.InvalidArgument;
             }
 
             long staleAllocation = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
-            Check(staleOverwritten, "stale large argument status");
+            Check(invalidSize, "large argument status");
             Check(staleAllocation < 16 * 1024 * 1024,
                 $"stale large argument allocated {staleAllocation} bytes");
             CsmMassData.MassDataParameterStatus(out _, out _, out int capacity);

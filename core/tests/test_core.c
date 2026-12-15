@@ -44,7 +44,7 @@ static int test_roundtrip_and_status(void)
     size_t out_size = 0;
     csm_massdata_operation_t read_op;
     csm_massdata_operation_t write_op;
-    size_t cache = 0;
+    int32_t cache = 0;
     uint64_t capacity = 0;
     uint64_t generation = 0;
     uint64_t total = 0;
@@ -70,6 +70,7 @@ static int test_roundtrip_and_status(void)
     CHECK(write_op.size == sizeof(payload));
     CHECK(read_op.size == sizeof(payload));
     CHECK(write_op.start == read_op.start);
+    CHECK(write_op.total == 4096 && read_op.total == 4096);
     CHECK(CSM_MassDataGetArenaInfo(&capacity, &generation, &total, &oldest, &instance) ==
           CSM_MASSDATA_OK);
     CHECK(capacity == 4096);
@@ -85,9 +86,17 @@ static int test_wrap_and_overwrite(void)
     unsigned char a[100];
     unsigned char b[100];
     unsigned char out[100];
+    unsigned char expected[128] = {0};
     char arg_a[CSM_MASSDATA_MAX_ARGUMENT_LEN];
     char arg_b[CSM_MASSDATA_MAX_ARGUMENT_LEN];
+    char expected_argument[CSM_MASSDATA_MAX_ARGUMENT_LEN];
     size_t out_size = 0;
+    csm_massdata_operation_t read_op;
+    csm_massdata_operation_t write_op;
+    int32_t cache = 0;
+    uint64_t write_total = 0;
+    size_t first_start;
+    size_t second_start;
     size_t i;
 
     for (i = 0; i < sizeof(a); i++) {
@@ -95,12 +104,32 @@ static int test_wrap_and_overwrite(void)
         b[i] = (unsigned char)(255u - i);
     }
     CHECK(CSM_ConfigMassDataParameterCacheSize(128) == CSM_MASSDATA_OK);
+    CHECK(CSM_MassDataGetArenaInfo(NULL, NULL, &write_total, NULL, NULL) == CSM_MASSDATA_OK);
+    first_start = (size_t)(write_total % sizeof(expected));
+    second_start = (first_start + sizeof(a)) % sizeof(expected);
     CHECK(CSM_ConvertMassDataToArgument(a, sizeof(a), arg_a, sizeof(arg_a)) ==
           CSM_MASSDATA_OK);
     CHECK(CSM_ConvertMassDataToArgument(b, sizeof(b), arg_b, sizeof(arg_b)) ==
           CSM_MASSDATA_OK);
+    snprintf(expected_argument, sizeof(expected_argument), "<MassData>Start:%zu;Size:100", first_start);
+    CHECK(strcmp(arg_a, expected_argument) == 0);
+    snprintf(expected_argument, sizeof(expected_argument), "<MassData>Start:%zu;Size:100", second_start);
+    CHECK(strcmp(arg_b, expected_argument) == 0);
+    for (i = 0; i < sizeof(a); i++) {
+        expected[(first_start + i) % sizeof(expected)] = a[i];
+    }
+    for (i = 0; i < sizeof(b); i++) {
+        expected[(second_start + i) % sizeof(expected)] = b[i];
+    }
     CHECK(CSM_ConvertArgumentToMassData(arg_a, out, sizeof(out), &out_size) ==
-          CSM_MASSDATA_ERR_OVERWRITTEN);
+            CSM_MASSDATA_OK);
+    for (i = 0; i < sizeof(out); i++) {
+        CHECK(out[i] == expected[(first_start + i) % sizeof(expected)]);
+    }
+    CHECK(CSM_MassDataParameterStatus(&read_op, &write_op, &cache) == CSM_MASSDATA_OK);
+    CHECK(read_op.start == (int32_t)first_start && read_op.size == (int32_t)sizeof(a));
+    CHECK(write_op.start == (int32_t)second_start && write_op.size == (int32_t)sizeof(b));
+    CHECK(read_op.total == 128 && write_op.total == 128 && cache == 128);
     CHECK(CSM_ConvertArgumentToMassData(arg_b, out, sizeof(out), &out_size) ==
           CSM_MASSDATA_OK);
     CHECK(out_size == sizeof(b));
@@ -108,7 +137,7 @@ static int test_wrap_and_overwrite(void)
     return 0;
 }
 
-static int test_config_invalidates(void)
+static int test_config_resets(void)
 {
     unsigned char data[16];
     char old_arg[CSM_MASSDATA_MAX_ARGUMENT_LEN];
@@ -125,15 +154,16 @@ static int test_config_invalidates(void)
           CSM_MASSDATA_OK);
     CHECK(CSM_ConfigMassDataParameterCacheSize(2048) == CSM_MASSDATA_OK);
     CHECK(CSM_ConvertArgumentToMassData(old_arg, out, sizeof(out), &out_size) ==
-          CSM_MASSDATA_ERR_OVERWRITTEN);
+          CSM_MASSDATA_OK);
+    for (i = 0; i < sizeof(out); i++) {
+        CHECK(out[i] == 0);
+    }
     CHECK(CSM_ConvertMassDataToArgument(data, sizeof(data), new_arg, sizeof(new_arg)) ==
           CSM_MASSDATA_OK);
-    CHECK(strcmp(old_arg, new_arg) != 0);
     CHECK(CSM_ConvertArgumentToMassData(new_arg, out, sizeof(out), &out_size) ==
           CSM_MASSDATA_OK);
-    CHECK(strcmp(old_arg, new_arg) != 0);
     CHECK(CSM_ConvertArgumentToMassData(old_arg, out, sizeof(out), &out_size) ==
-          CSM_MASSDATA_ERR_OVERWRITTEN);
+            CSM_MASSDATA_OK);
     return 0;
 }
 
@@ -290,7 +320,7 @@ static int test_errors_and_empty(void)
             csm_massdata_operation_t write_op;
             csm_massdata_operation_t previous_write;
     size_t out_size = 0;
-        size_t cache = 0;
+        int32_t cache = 0;
     size_t i;
 
     for (i = 0; i < sizeof(data); i++) {
@@ -321,12 +351,12 @@ static int test_errors_and_empty(void)
           CSM_MASSDATA_ERR_INVALID_ARG);
     CHECK(CSM_ConvertMassDataToArgumentWithDataType(data, 1, ";bad", argument,
                                                     sizeof(argument)) ==
-          CSM_MASSDATA_ERR_INVALID_ARG);
+          CSM_MASSDATA_OK);
     memset(too_long, 'x', sizeof(too_long) - 1u);
     too_long[sizeof(too_long) - 1u] = '\0';
     CHECK(CSM_ConvertMassDataToArgumentWithDataType(data, 1, too_long, argument,
                                                     sizeof(argument)) ==
-          CSM_MASSDATA_ERR_INVALID_ARG);
+          CSM_MASSDATA_OK);
     CHECK(CSM_ConvertMassDataToArgument(NULL, 0, argument, sizeof(argument)) ==
           CSM_MASSDATA_OK);
     CHECK(strstr(argument, "Size:0") != NULL);
@@ -340,12 +370,15 @@ static int test_errors_and_empty(void)
               "<MassData>Start:1;Size:2;DataType:1D I32",
               NULL, 0, data_type, sizeof(data_type)) == CSM_MASSDATA_OK);
     CHECK(strcmp(data_type, "1D I32") == 0);
+    CHECK(CSM_MassDataDataTypeString("prefix DataType:I32;other", duplicate,
+                                     sizeof(duplicate), data_type, sizeof(data_type)) ==
+          CSM_MASSDATA_OK);
+    CHECK(strcmp(duplicate, "prefix DataType:I32;other") == 0);
+    CHECK(strcmp(data_type, "I32") == 0);
+    CHECK(CSM_ConvertArgumentToMassData("", NULL, 0, &out_size) == CSM_MASSDATA_OK);
+    CHECK(out_size == 0);
     CHECK(expect_parse_error("garbage"));
     CHECK(expect_parse_error("<MassData>Start:abc;Size:1"));
-    CHECK(expect_parse_error("<MassData>Start:0;Size:1;wrong"));
-    CHECK(expect_parse_error("<MassData>Start:0;Size:1;DataType:bad;value"));
-    CHECK(expect_parse_error("<MassData>Start:0;Size:1;DataType:bad<value"));
-    CHECK(expect_parse_error("<MassData>Start:0;Size:1;DataType:bad>value"));
     CHECK(expect_parse_error("<MassData>Start:18446744073709551616;Size:0"));
     return 0;
 }
@@ -353,21 +386,26 @@ static int test_errors_and_empty(void)
 int main(void)
 {
     char name[64];
+    int32_t initial_capacity[2] = {0, 0x12345678};
     snprintf(name, sizeof(name), "csm-core-test-%ld", (long)getpid());
     if (set_env("CSM_MASSDATA_ARENA", name) != 0) {
         fprintf(stderr, "cannot set arena environment\n");
         return 2;
     }
+    CHECK(sizeof(csm_massdata_operation_t) == 3u * sizeof(int32_t));
+    CHECK(CSM_MassDataParameterStatus(NULL, NULL, &initial_capacity[0]) == CSM_MASSDATA_OK);
+    CHECK(initial_capacity[0] == 50000000);
+    CHECK(initial_capacity[1] == 0x12345678);
     if (test_roundtrip_and_status() != 0) {
         return 1;
     }
     if (test_wrap_and_overwrite() != 0) {
         return 1;
     }
-    if (test_config_invalidates() != 0) {
+    if (test_config_resets() != 0) {
         return 1;
     }
-      if (test_same_capacity_preserves_data() != 0) {
+    if (test_same_capacity_preserves_data() != 0) {
             return 1;
       }
       if (test_concurrent_reads_and_writes() != 0) {

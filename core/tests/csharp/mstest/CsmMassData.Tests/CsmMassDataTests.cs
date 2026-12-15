@@ -15,7 +15,7 @@ namespace CsmMassData.Tests;
 ///   <item><description>带数据类型的编码 / 解码往返</description></item>
 ///   <item><description>数据类型解析（CSM - MassData Data Type String）</description></item>
 ///   <item><description>解析错误的处理</description></item>
-///   <item><description>环形缓冲区覆盖检测</description></item>
+///   <item><description>环形缓冲区覆盖后的读取</description></item>
 /// </list>
 /// </summary>
 [TestClass]
@@ -38,6 +38,8 @@ public class CsmMassDataTests
         Assert.AreEqual(1024, cacheSize);
         Assert.AreEqual(0u, read.Size);
         Assert.AreEqual(0u, write.Size);
+        Assert.AreEqual(1024UL, read.Total);
+        Assert.AreEqual(1024UL, write.Total);
     }
 
     /// <summary>测试：不带数据类型的编码 / 解码往返。</summary>
@@ -101,9 +103,12 @@ public class CsmMassDataTests
     {
         AssertParseError("garbage");
         AssertParseError("<MassData>Start:abc;Size:1");
-        AssertParseError("<MassData>Start:0;Size:1;wrong");
-        AssertParseError("<MassData>Start:0;Size:1;DataType:bad;value");
         AssertParseError("<MassData>Start:99999999999999999999;Size:0"); // 溢出 ulong
+        Assert.IsEmpty(Csm.MassData.CsmMassData.ConvertArgumentToMassData(string.Empty));
+        string argument = Csm.MassData.CsmMassData.ConvertMassDataToArgument(new byte[] { 1, 2 });
+        CollectionAssert.AreEqual(new byte[] { 1, 2 },
+            Csm.MassData.CsmMassData.ConvertArgumentToMassData(argument + ";other"));
+        Assert.AreEqual("I32", Csm.MassData.CsmMassData.MassDataDataTypeString("prefix DataType:I32;other"));
     }
 
     /// <summary>测试：超过核心容量上限的引用在分配前被拒绝。</summary>
@@ -116,9 +121,9 @@ public class CsmMassDataTests
         Assert.AreEqual(CsmMassDataStatus.CacheTooSmall, exception.Status);
     }
 
-    /// <summary>测试：旧数据被环形缓冲区覆盖后，应抛出 Overwritten 异常。</summary>
+    /// <summary>测试：旧参数读取覆盖后当前位置的数据。</summary>
     [TestMethod]
-    public void Overwrite_Detection()
+    public void OverwrittenArgument_ReadsCurrentData()
     {
         // 缓冲区故意设得很小，后续写入会把第一份数据挤掉。
         Csm.MassData.CsmMassData.ConfigMassDataParameterCacheSize(32);
@@ -134,9 +139,8 @@ public class CsmMassDataTests
 
         Csm.MassData.CsmMassData.ConvertMassDataToArgument(filler);
 
-        var ex = Assert.ThrowsExactly<CsmMassDataException>(
-            () => Csm.MassData.CsmMassData.ConvertArgumentToMassData(firstArg));
-        Assert.AreEqual(CsmMassDataStatus.Overwritten, ex.Status);
+        byte[] restored = Csm.MassData.CsmMassData.ConvertArgumentToMassData(firstArg);
+        CollectionAssert.AreEqual(filler[24..32], restored);
     }
 
     /// <summary>测试：写入数据大于缓冲区容量时应抛出 CacheTooSmall 异常。</summary>
@@ -172,24 +176,22 @@ public class CsmMassDataTests
         Assert.AreEqual(1024, cacheSize);
     }
 
-    /// <summary>测试：dataType 中包含非法字符时应抛出 InvalidArgument 异常。</summary>
+    /// <summary>测试：类型标签按输入内容写入参数。</summary>
     [TestMethod]
-    public void EncodeWithDataType_RejectsForbiddenCharacters()
+    public void EncodeWithDataType_PreservesCharacters()
     {
         Csm.MassData.CsmMassData.ConfigMassDataParameterCacheSize(4096);
         byte[] data = { 1, 2, 3 };
 
-        foreach (string bad in new[] { "with;semicolon", "with<angle", "with>angle" })
+        foreach (string dataType in new[] { "with;semicolon", "with<angle", "with>angle" })
         {
-            var ex = Assert.ThrowsExactly<CsmMassDataException>(
-                () => Csm.MassData.CsmMassData.ConvertMassDataToArgumentWithDataType(data, bad));
-            Assert.AreEqual(CsmMassDataStatus.InvalidArgument, ex.Status);
+            string argument = Csm.MassData.CsmMassData.ConvertMassDataToArgumentWithDataType(data, dataType);
+            StringAssert.EndsWith(argument, ";DataType:" + dataType);
         }
 
         string tooLong = new('x', Csm.MassData.CsmMassData.MaxDataTypeLength);
-        var lengthException = Assert.ThrowsExactly<CsmMassDataException>(
-            () => Csm.MassData.CsmMassData.ConvertMassDataToArgumentWithDataType(data, tooLong));
-        Assert.AreEqual(CsmMassDataStatus.InvalidArgument, lengthException.Status);
+        string longArgument = Csm.MassData.CsmMassData.ConvertMassDataToArgumentWithDataType(data, tooLong);
+        StringAssert.EndsWith(longArgument, tooLong);
     }
 
     /// <summary>测试：空数据的编码 / 解码。</summary>
@@ -228,17 +230,8 @@ public class CsmMassDataTests
                         rng.NextBytes(payload);
                         string arg = Csm.MassData.CsmMassData.ConvertMassDataToArgument(payload);
                         byte[] restored = Csm.MassData.CsmMassData.ConvertArgumentToMassData(arg);
-                        // 并发写入会导致部分引用被覆盖；只验证未被覆盖时
-                        // 取回的内容与编码时写入的一致。
-                        if (restored.Length == payload.Length)
-                        {
-                            CollectionAssert.AreEqual(payload, restored);
-                        }
+                        CollectionAssert.AreEqual(payload, restored);
                     }
-                }
-                catch (CsmMassDataException ex) when (ex.Status == CsmMassDataStatus.Overwritten)
-                {
-                    // 并发条件下属于预期分支，不视为失败。
                 }
                 catch (Exception ex)
                 {

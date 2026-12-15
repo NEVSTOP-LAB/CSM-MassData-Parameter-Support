@@ -148,7 +148,7 @@ dotnet test core\tests\csharp\mstest\CsmMassData.Tests.sln -c Release
 - POSIX 目录权限与符号链接拒绝测试。
 - Linux ARM64 job 覆盖 ARM64 Linux 用户态构建、原生/跨进程测试、Python/.NET 绑定和示例。
 
-`native_cpp` 在 `BUILD_TESTING` 和 `CSM_BUILD_FEATURE_EXAMPLE` 同时开启时构建，分别验证功能库写后核心读取、核心写后功能库读取和已覆盖参数被拒绝。
+`native_cpp` 在 `BUILD_TESTING` 和 `CSM_BUILD_FEATURE_EXAMPLE` 同时开启时构建，分别验证功能库写后核心读取、核心写后功能库读取和旧参数读取覆盖后的数据。
 
 本机没有可用的 NuGet 包源，MSTest 和 CI 中的完整构建通过该 workflow 验证。托管运行器的基准结果只用于报告和回归观察，不作固定性能阈值。
 
@@ -163,7 +163,7 @@ ctest --test-dir build/core -L native --output-on-failure
 GitHub Actions 的 Core CI 已在 `ubuntu-latest`、`ubuntu-24.04-arm` 和 `windows-latest` 上通过上述配置、构建、原生 C/C++ 测试、跨进程与恢复测试、MSTest、Python 测试、示例检查和基准。ARM64 job 已通过 Linux 用户态构建、测试和基准。Windows 10 本机另外通过：
 
 - 核心行为测试。
-- 独立 C++17 测试，验证功能库与核心双向读写及覆盖判定。
+- 独立 C++17 测试，验证功能库与核心双向读写及覆盖后的读取。
 - Python 原有 15 个接口测试，包括并发和覆盖。
 - 两个独立原生进程的双向读写。
 - C 与 Python、C 与 C# 两个进程之间的双向读写。
@@ -172,8 +172,8 @@ GitHub Actions 的 Core CI 已在 `ubuntu-latest`、`ubuntu-24.04-arm` 和 `wind
 - 原生功能库与 Python 的双向读写；C# 与 Python 在写进程存活时的双向读写。
 - 32 位 Windows 核心的行为测试，以及 32 位与 64 位进程之间的双向读写。
 - 无显式区域名时，同一 LabVIEW 测试父进程下的子进程共享区域；混合 32/64 位也通过。
-- 区域生命周期与锁回归：过长环境变量报错、最后参与者退出删除区域目录、等待中的 `init.lock` 被删除后重试附加、200 个短生命周期进程并发附加与退出、中断写入只使被覆盖范围失效、控制记录序号递增，以及 8 线程读负载下其他进程的写入不再被推迟到读负载结束；32 位核心通过其中不依赖 Python 加载核心的用例。
-- Python 与 C# 绑定读取失效的 256 MiB 参数时不再按 `Size` 预分配。
+- 区域生命周期与锁回归：过长环境变量报错、最后参与者退出删除区域目录、等待中的 `init.lock` 被删除后重试附加、200 个短生命周期进程并发附加与退出、中断写入恢复、控制记录序号递增，以及 8 线程读负载下其他进程的写入不再被推迟到读负载结束；32 位核心通过其中不依赖 Python 加载核心的用例。
+- Python 与 C# 绑定读取超出缓存容量的 256 MiB 参数时不按 `Size` 预分配。
 - 原生功能库示例仅用 `addons/MassData-Parameter/lib/` 中的头文件和导入库构建。
 
 区域生命周期与锁的回归用例（含 `fork()` 子进程重新附加、子进程退出后父进程区域仍可被新参与者读取）也在 Core CI 的 Linux x64 与 Linux ARM64 job 中通过。

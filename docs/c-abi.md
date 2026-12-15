@@ -1,6 +1,6 @@
 # C 接口约定
 
-头文件是 `core/include/csm_massdata.h`，动态库名是 `csm_massdata`。公开符号使用 C 调用约定，结构体只由固定宽度整数组成。
+头文件是 `core/include/csm_massdata.h`，动态库名是 `csm_massdata`。公开符号使用 C 调用约定，ABI 版本为 2。配置容量和状态容量均使用 I32；状态结构体依次包含 `int32_t start`、`size` 和 `total`，对应 LabVIEW 状态簇。
 
 ## 区域
 
@@ -33,22 +33,24 @@
 
 ## 函数
 
-- `CSM_ConfigMassDataParameterCacheSize(size)`：在独占锁内替换数据区。容量与当前值相同时不切换数据区；成功调整容量后区域内旧参数失效，最近写状态和本进程最近读状态归零。失败时保留原数据区。
+- `CSM_ConfigMassDataParameterCacheSize(size)`：在独占锁内替换数据区。容量与当前值相同时不切换数据区；成功调整容量后最近写状态和本进程最近读状态归零。旧参数不检测数据区替换；失败时保留原数据区。
 - `CSM_ConvertMassDataToArgument`、`CSM_ConvertMassDataToArgumentWithDataType`：先验证参数字符串输出容量，再写入字节并生成 `<MassData>Start:<N>;Size:<N>[;DataType:<T>]`。输出容量不足时不提交写入。
 - `CSM_MassDataResolveArgument`：解析参数并确认当前数据范围有效，返回所需字节数，不复制数据。
-- `CSM_ConvertArgumentToMassData`：复制参数引用的数据。缓冲不足时在复制前返回所需大小。调用返回后，内存由调用者持有。
-- `CSM_MassDataDataTypeString`：解析并返回类型标签；非空 `argument_dup` 接收输入副本。
+- `CSM_ConvertArgumentToMassData`：复制参数位置的数据。空参数返回零字节；缓冲不足时在复制前返回所需大小。调用返回后，内存由调用者持有。
+- `CSM_MassDataDataTypeString`：查找 `DataType:` 后、下一个分号前的类型标签；非空 `argument_dup` 接收输入副本。
 - `CSM_MassDataParameterStatus`：返回本进程最近一次成功读、区域最近一次成功写和当前容量。
 - `CSM_MassDataGetArenaInfo`：返回容量、当前数据代、写游标、最早有效游标和区域实例标识，用于部署诊断和测试。
 - `CSM_MassDataGetAbiVersion`：返回当前接口版本。
 
 核心不返回需要调用者释放的指针。所有输出写入调用者缓冲区；参数和数据的所有权仍属于调用者。`Size` 为零时数据指针可以为空。
 
+`CSM_MASSDATA_MAX_DATATYPE_LEN` 为兼容保留的缓冲区参考值，不限制类型字符串长度；调用者根据输入长度提供输出缓冲区。
+
 ## 参数和失效
 
-`Start` 在容量调整后继续递增，不回到零。容量或区域被替换后，旧参数满足 `Start` 小于最早有效游标的条件，返回 `CSM_MASSDATA_ERR_OVERWRITTEN`。
+`Start` 是环形缓冲区位置。内部写游标在容量调整后继续递增，因此调整容量后的首个 `Start` 不保证为零。容量变化或数据覆盖后，旧参数仍指向当前位置，不能判断原数据是否仍然存在。
 
-有效范围是 `[floor, write_total)`，其中缓冲区容量改变时 `floor` 也随容量推进。`Size` 为零时只要求起点位于有效范围。参数不含区域身份，不能跨区域或跨机器使用。
+`Start` 必须小于当前容量，`Size` 不得大于当前容量。参数不含区域身份，不能跨区域或跨机器使用。
 
 ## 返回状态
 
@@ -58,14 +60,14 @@
 | `ERR_INVALID_ARG` | 空指针、零容量或非法数据类型 |
 | `ERR_BUFFER_TOO_SMALL` | 调用者缓冲区不足 |
 | `ERR_PARSE` | 参数语法错误 |
-| `ERR_OVERWRITTEN` | 数据已被覆盖或已因恢复而失效 |
+| `ERR_OVERWRITTEN` | 保留状态码，当前接口不检测覆盖 |
 | `ERR_CACHE_TOO_SMALL` | 数据大于当前容量 |
 | `ERR_NO_MEMORY` | 分配或长度计算失败 |
 | `ERR_IO` | 文件、映射或系统锁操作失败，或运行目录变量无效 |
 | `ERR_ABI_MISMATCH` | 区域由不兼容的核心接口版本创建 |
 | `ERR_ARENA_NAME` | 区域名无效、过长，或散列目录中的名称与请求名称冲突 |
 
-`CSM_MassDataResolveArgument` 与读取接口在数据有效性和大小两方面的检查顺序不同：解析和大小检查先于数据有效性检查，读取接口在缓冲区足够后才检查覆盖。需要先分配再读取的调用者应先用 `CSM_MassDataResolveArgument`，再分配，再读取；两次调用之间数据可能被覆盖，第二次按覆盖错误返回。
+`CSM_MassDataResolveArgument` 检查位置和大小，可用于分配前校验。两次调用之间数据可能被覆盖，读取不会报告覆盖。
 
 ## 线程与进程
 
@@ -79,9 +81,11 @@
 
 POSIX 上 `fork()` 出的子进程不沿用父进程的句柄和映射，首次调用时用父进程的区域名重新附加；子进程退出不影响父进程的区域。
 
-进程异常退出后，文件锁由系统释放，下一次操作进入恢复流程，不会把部分写入返回给读者：
+进程异常退出后，文件锁由系统释放，下一次操作进入恢复流程：
 
 - 数据文件完好时，只把最早有效游标推进到未完成写入的结束位置减去容量；未被这次写入覆盖的旧数据仍可读取，写游标保持在未完成写入的起点。
 - 数据文件缺失或尺寸不符，或活动控制记录无效时，丢弃全部旧数据，有效范围从旧写游标之后重新开始。
+
+旧格式参数不能识别失效范围，可能读取已覆盖或部分写入的数据。
 
 `CSM_MASSDATA_RUNTIME_DIR` 可用于隔离测试或改变共享目录，必须是绝对路径；Windows 支持盘符路径和 UNC 路径。所有参与者必须使用相同值。POSIX 上运行目录及区域目录必须由当前用户拥有且组/其他用户不可访问，文件按已校验的目录描述符打开。区域名、用户和会话不构成访问认证；同一范围内的进程能读写其中的数据。

@@ -103,8 +103,13 @@ int main()
         return fail("filler write failed");
     }
     int32_t old_size = 0;
-    if (csm_feature_size(old_argument, &old_size) != CSM_MASSDATA_ERR_OVERWRITTEN) {
-        return fail("overwritten argument was not rejected");
+    std::vector<std::uint8_t> overwritten(sizeof(small));
+    int32_t overwritten_size = 0;
+    if (csm_feature_size(old_argument, &old_size) != CSM_MASSDATA_OK ||
+        old_size != static_cast<int32_t>(sizeof(small)) ||
+        csm_feature_read(old_argument, overwritten.data(), old_size, &overwritten_size) != CSM_MASSDATA_OK ||
+        overwritten_size != old_size || overwritten != std::vector<std::uint8_t>(sizeof(small), 0x5A)) {
+        return fail("overwritten argument did not read current data");
     }
 
     std::printf("native C++ feature and core tests passed\n");

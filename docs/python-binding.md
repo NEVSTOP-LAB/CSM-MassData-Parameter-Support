@@ -26,7 +26,7 @@ status, restored = CSM_ConvertArgumentToMassData(argument)
 assert status == CsmMassDataStatus.OK and restored == b"data"
 ```
 
-所有函数返回状态码。容量和最近写入状态是区域级的；最近读取状态只属于当前进程。改变容量会使该区域旧参数失效，相同容量配置不切换数据区。区域不延长参数生命。
+所有函数返回状态码。容量和最近写入状态是区域级的；最近读取状态只属于当前进程。改变容量会替换数据区，相同容量配置不切换数据区。旧参数不检测覆盖或数据区替换。
 
 ## 测试
 

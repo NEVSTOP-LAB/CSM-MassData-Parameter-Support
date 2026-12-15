@@ -14,13 +14,14 @@ FGV 替换和公开 VI 改造由项目维护者完成。本仓库提供核心、
 
 - 保留公开 VI 的名称和连接器。
 - FGV 的历史状态不再作为数据所有者。写入、读取、配置和状态操作都通过核心的 C 接口完成。
-- 写入请求把已扁平化的字节交给核心，成功后才返回参数；读取先校验所需大小，再分配 LabVIEW 内存并复制。分配后数据被覆盖时返回 LabVIEW 错误，不返回部分数据。
-- `Size`、`Start` 和操作记录的 LabVIEW 类型必须继续满足现有 VI 的连接器。逻辑游标增长后如何映射到旧记录字段需要按公开 VI 的实际行为确定，不能直接截断。
+- 写入请求把已扁平化的字节交给核心，成功后才返回参数；读取先校验所需大小，再分配 LabVIEW 内存并复制。参数不检测覆盖。
+- 带类型标签的写入由 LabVIEW 适配层生成类型字符串并传入核心；空参数时适配层返回连接器指定的默认数据。
+- `Size`、`Start` 和状态记录使用 LabVIEW 连接器的类型。状态记录的 `Start`、`Size`、`Total` 为 I32，`Start` 是环形位置，`Total` 是缓存容量。
 - FGV 的共享库调用路径按 Windows `.dll` 和 Linux `.so` 分别部署，不能引用开发机的绝对路径。
 
 ## 错误转换
 
-[CSM MassData Status to Error.vi](../example/5.%20multi-language/labview/CSM%20MassData%20Status%20to%20Error.vi) 接收 C 接口的 I32 状态码和 `error in`，输出 `error out`。已有错误优先；状态码为 0 时原样传递输入，包括警告。状态码 -1 至 -9 分别映射为 LabVIEW 错误码 500001 至 500009，其他非零值映射为 500000；新错误的 source 包含原始状态码和对应的中文说明。ABI 版本返回值不是状态码，不应传入该 VI。
+[CSM MassData Status to Error.vi](../example/5.%20multi-language/labview/CSM%20MassData%20Status%20to%20Error.vi) 接收 C 接口的 I32 状态码和 `error in`，输出 `error out`。已有错误优先；状态码为 0 时原样传递输入，包括警告。状态码 -1 至 -9 分别映射为 LabVIEW 错误码 500001 至 500009，其他非零值映射为 500000；新错误的 source 包含原始状态码和对应的英文说明。ABI 版本返回值不是状态码，不应传入该 VI。
 
 该 VI 由 LabVIEW 2026 工具链生成，尚未验证 LabVIEW 2017 兼容性。
 

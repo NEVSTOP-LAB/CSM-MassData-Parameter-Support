@@ -1,7 +1,6 @@
 """CSM MassData Parameter Support 的 Python 绑定。
 
-公开接口与 LabVIEW 插件、C 库保持名称和语义一致。缓冲区、游标、覆盖判定
-和并发控制由共享核心库提供，本模块只负责 Python 数据与 C 缓冲区的转换。
+缓冲区、游标和并发控制由共享核心库提供，本模块负责 Python 数据与 C 缓冲区的转换。
 
 库路径由 ``CSM_MASSDATA_LIBRARY`` 指定；未设置时依次尝试模块目录和仓库本地构建目录，
 最后交给系统动态库搜索。区域名由 ``CSM_MASSDATA_ARENA`` 在进程首次使用
@@ -19,9 +18,8 @@ import struct
 import sys
 from typing import Optional, Tuple, Union
 
-CSM_MASSDATA_DEFAULT_CACHE_SIZE: int = 50 * 1024 * 1024
+CSM_MASSDATA_DEFAULT_CACHE_SIZE: int = 50_000_000
 _MAX_CACHE_SIZE: int = 1024 * 1024 * 1024
-# 超过该大小时先确认参数有效再分配，避免失效参数触发大块分配。
 _DIRECT_READ_LIMIT: int = 1024 * 1024
 CSM_MASSDATA_MAX_ARGUMENT_LEN: int = 256
 CSM_MASSDATA_MAX_DATATYPE_LEN: int = 128
@@ -54,23 +52,24 @@ class CsmMassDataStatus(enum.IntEnum):
 class CsmMassDataOperation:
     """最近一次读写操作的起始游标和字节数。"""
 
-    __slots__ = ("start", "size")
+    __slots__ = ("start", "size", "total")
 
-    def __init__(self, start: int = 0, size: int = 0) -> None:
+    def __init__(self, start: int = 0, size: int = 0, total: int = 0) -> None:
         self.start = int(start)
         self.size = int(size)
+        self.total = int(total)
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, CsmMassDataOperation):
             return NotImplemented
-        return self.start == other.start and self.size == other.size
+        return (self.start, self.size, self.total) == (other.start, other.size, other.total)
 
     def __repr__(self) -> str:  # pragma: no cover - 调试输出
-        return f"CsmMassDataOperation(start={self.start}, size={self.size})"
+        return f"CsmMassDataOperation(start={self.start}, size={self.size}, total={self.total})"
 
 
 class _NativeOperation(ctypes.Structure):
-    _fields_ = [("start", ctypes.c_uint64), ("size", ctypes.c_uint64)]
+    _fields_ = [("start", ctypes.c_int32), ("size", ctypes.c_int32), ("total", ctypes.c_int32)]
 
 
 def _library_path() -> str:
@@ -99,10 +98,10 @@ _lib = ctypes.CDLL(_library_path())
 
 _lib.CSM_MassDataGetAbiVersion.argtypes = []
 _lib.CSM_MassDataGetAbiVersion.restype = ctypes.c_uint32
-if _lib.CSM_MassDataGetAbiVersion() != 1:
+if _lib.CSM_MassDataGetAbiVersion() != 2:
     raise OSError("csm_massdata ABI version does not match this Python binding")
 
-_lib.CSM_ConfigMassDataParameterCacheSize.argtypes = [ctypes.c_size_t]
+_lib.CSM_ConfigMassDataParameterCacheSize.argtypes = [ctypes.c_int32]
 _lib.CSM_ConfigMassDataParameterCacheSize.restype = ctypes.c_int
 
 _lib.CSM_ConvertMassDataToArgument.argtypes = [
@@ -148,7 +147,7 @@ _lib.CSM_MassDataDataTypeString.restype = ctypes.c_int
 _lib.CSM_MassDataParameterStatus.argtypes = [
     ctypes.POINTER(_NativeOperation),
     ctypes.POINTER(_NativeOperation),
-    ctypes.POINTER(ctypes.c_size_t),
+    ctypes.POINTER(ctypes.c_int32),
 ]
 _lib.CSM_MassDataParameterStatus.restype = ctypes.c_int
 
@@ -216,10 +215,6 @@ def _encode(
         if not isinstance(data_type, str):
             return CsmMassDataStatus.ERR_INVALID_ARG, ""
         encoded_type = data_type.encode("utf-8")
-        if len(encoded_type) + 1 > CSM_MASSDATA_MAX_DATATYPE_LEN:
-            return CsmMassDataStatus.ERR_INVALID_ARG, ""
-        if any(ch in data_type for ch in ";<>"):
-            return CsmMassDataStatus.ERR_INVALID_ARG, ""
 
     pointer, keepalive = _buffer_pointer(view)
     argument = ctypes.create_string_buffer(CSM_MASSDATA_MAX_ARGUMENT_LEN)
@@ -239,7 +234,7 @@ def _encode(
 
 def CSM_ConfigMassDataParameterCacheSize(size: int) -> CsmMassDataStatus:
     """配置共享区域容量，丢弃区域内所有进程当前使用的数据。"""
-    if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
+    if not isinstance(size, int) or isinstance(size, bool) or size <= 0 or size > _MAX_CACHE_SIZE:
         return CsmMassDataStatus.ERR_INVALID_ARG
     try:
         result = _lib.CSM_ConfigMassDataParameterCacheSize(size)
@@ -269,9 +264,11 @@ def CSM_ConvertArgumentToMassData(argument: str) -> Tuple[CsmMassDataStatus, byt
     """读取参数字符串引用的共享数据，返回独立副本。"""
     if not isinstance(argument, str):
         return CsmMassDataStatus.ERR_INVALID_ARG, b""
+    if not argument:
+        return CsmMassDataStatus.OK, b""
     encoded = argument.encode("utf-8")
-    match = re.fullmatch(
-        r"<MassData>Start:([0-9]+);Size:([0-9]+)(?:;DataType:[^;<>]*)?",
+    match = re.match(
+        r"<MassData>Start:([0-9]+);Size:([0-9]+)",
         argument,
     )
     if match is None:
@@ -327,7 +324,7 @@ def CSM_MassDataDataTypeString(
     if not isinstance(argument, str):
         return CsmMassDataStatus.ERR_INVALID_ARG, "", ""
     encoded = argument.encode("utf-8")
-    data_type = ctypes.create_string_buffer(CSM_MASSDATA_MAX_DATATYPE_LEN)
+    data_type = ctypes.create_string_buffer(len(encoded) + 1)
     result = _lib.CSM_MassDataDataTypeString(
         encoded, None, 0, data_type, len(data_type)
     )
@@ -341,14 +338,14 @@ def CSM_MassDataParameterStatus(
     """读取区域内最近一次读写操作和当前容量。"""
     read = _NativeOperation()
     write = _NativeOperation()
-    cache = ctypes.c_size_t()
+    cache = ctypes.c_int32()
     result = _lib.CSM_MassDataParameterStatus(
         ctypes.byref(read), ctypes.byref(write), ctypes.byref(cache)
     )
     return (
         _status(result),
-        CsmMassDataOperation(read.start, read.size),
-        CsmMassDataOperation(write.start, write.size),
+        CsmMassDataOperation(read.start, read.size, read.total),
+        CsmMassDataOperation(write.start, write.size, write.total),
         cache.value,
     )
 

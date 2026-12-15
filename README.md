@@ -38,7 +38,7 @@ The reference string contains three fields — `flag`, `start position`, and `si
 
 - MassData uses a circular buffer internally
 - When the buffer is full, new data overwrites old data from the beginning
-- Overwritten data cannot be recovered; decoding will fail
+- Overwritten data cannot be recovered; an old reference reads the current contents without detecting overwrite
 - All CSM modules in the same application share the same MassData buffer
 
 ## Best Practices

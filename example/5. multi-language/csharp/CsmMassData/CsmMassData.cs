@@ -27,23 +27,26 @@ public enum CsmMassDataStatus
 /// <summary>描述一次 MassData 读或写的起点和长度。</summary>
 public readonly struct CsmMassDataOperation : IEquatable<CsmMassDataOperation>
 {
-    public CsmMassDataOperation(ulong start, ulong size)
+    public CsmMassDataOperation(ulong start, ulong size, ulong total = 0)
     {
         this.Start = start;
         this.Size = size;
+        this.Total = total;
     }
 
     public ulong Start { get; }
 
     public ulong Size { get; }
 
+    public ulong Total { get; }
+
     public bool Equals(CsmMassDataOperation other)
-        => this.Start == other.Start && this.Size == other.Size;
+        => this.Start == other.Start && this.Size == other.Size && this.Total == other.Total;
 
     public override bool Equals(object? obj)
         => obj is CsmMassDataOperation other && this.Equals(other);
 
-    public override int GetHashCode() => HashCode.Combine(this.Start, this.Size);
+    public override int GetHashCode() => HashCode.Combine(this.Start, this.Size, this.Total);
 
     public static bool operator ==(CsmMassDataOperation left, CsmMassDataOperation right)
         => left.Equals(right);
@@ -73,14 +76,13 @@ public sealed class CsmMassDataException : Exception
 /// <summary>MassData 共享数据的 C# 绑定。</summary>
 public static class CsmMassData
 {
-    public const int DefaultCacheSize = 50 * 1024 * 1024;
+    public const int DefaultCacheSize = 50_000_000;
     public const int MaxArgumentLength = 256;
     public const int MaxDataTypeLength = 128;
 
     private const string LibraryName = "csm_massdata";
-    private const int AbiVersion = 1;
+    private const int AbiVersion = 2;
     private const ulong MaxCacheSize = 1024UL * 1024UL * 1024UL;
-    // 超过该大小时先确认参数有效再分配，避免失效参数触发大块分配。
     private const ulong DirectReadLimit = 1024UL * 1024UL;
     private static readonly object AbiVersionLock = new();
     private static int abiVersionValidated;
@@ -88,8 +90,9 @@ public static class CsmMassData
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeOperation
     {
-        public ulong Start;
-        public ulong Size;
+        public int Start;
+        public int Size;
+        public int Total;
     }
 
     static CsmMassData()
@@ -147,7 +150,7 @@ public static class CsmMassData
     private static extern uint CSM_MassDataGetAbiVersion();
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern int CSM_ConfigMassDataParameterCacheSize(nuint size);
+    private static extern int CSM_ConfigMassDataParameterCacheSize(int size);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern unsafe int CSM_ConvertMassDataToArgument(
@@ -188,7 +191,7 @@ public static class CsmMassData
     private static extern int CSM_MassDataParameterStatus(
         out NativeOperation activeRead,
         out NativeOperation activeWrite,
-        out nuint cacheSize);
+        out int cacheSize);
 
     /// <summary>配置共享区域容量，丢弃所有参与者当前使用的数据。</summary>
     public static void ConfigMassDataParameterCacheSize(int size)
@@ -201,7 +204,7 @@ public static class CsmMassData
                 $"缓冲区大小必须为正数，但收到 {size}。");
         }
 
-        ThrowIfError(CSM_ConfigMassDataParameterCacheSize((nuint)size));
+        ThrowIfError(CSM_ConfigMassDataParameterCacheSize(size));
     }
 
     public static unsafe string ConvertMassDataToArgument(ReadOnlySpan<byte> data)
@@ -244,6 +247,11 @@ public static class CsmMassData
         }
 
         EnsureAbiVersion();
+        if (argument.Length == 0)
+        {
+            return Array.Empty<byte>();
+        }
+
         byte[] text = Encoding.UTF8.GetBytes(argument + "\0");
         ulong parsedSize = ParseArgumentSize(argument);
         if (parsedSize > MaxCacheSize)
@@ -322,7 +330,7 @@ public static class CsmMassData
 
         EnsureAbiVersion();
         byte[] text = Encoding.UTF8.GetBytes(argument + "\0");
-        byte[] dataType = new byte[MaxDataTypeLength];
+        byte[] dataType = new byte[text.Length];
         int status;
         unsafe
         {
@@ -364,27 +372,15 @@ public static class CsmMassData
         ThrowIfError(CSM_MassDataParameterStatus(
             out NativeOperation read,
             out NativeOperation write,
-            out nuint cache));
-        activeRead = new CsmMassDataOperation(read.Start, read.Size);
-        activeWrite = new CsmMassDataOperation(write.Start, write.Size);
-        if (cache > int.MaxValue)
-        {
-            throw new OverflowException($"共享区域容量 {cache} 超出 Int32 范围。");
-        }
-
-        cacheSize = (int)cache;
+            out int cache));
+        activeRead = new CsmMassDataOperation((ulong)read.Start, (ulong)read.Size, (ulong)read.Total);
+        activeWrite = new CsmMassDataOperation((ulong)write.Start, (ulong)write.Size, (ulong)write.Total);
+        cacheSize = cache;
     }
 
     private static unsafe string Encode(ReadOnlySpan<byte> data, string? dataType)
     {
         EnsureAbiVersion();
-        if (dataType is not null && Encoding.UTF8.GetByteCount(dataType) + 1 > MaxDataTypeLength)
-        {
-            throw new CsmMassDataException(
-                CsmMassDataStatus.InvalidArgument,
-                "dataType 超过最大长度。");
-        }
-
         byte[] argument = new byte[MaxArgumentLength];
         int status;
         fixed (byte* dataPtr = data)
@@ -462,9 +458,14 @@ public static class CsmMassData
 
         int separator = argument.IndexOf(sizeLabel, prefix.Length, StringComparison.Ordinal);
         int valueStart = separator + sizeLabel.Length;
-        int valueEnd = argument.IndexOf(';', valueStart);
+        int valueEnd = valueStart;
+        while (valueEnd < argument.Length && argument[valueEnd] >= '0' && argument[valueEnd] <= '9')
+        {
+            valueEnd++;
+        }
+
         if (separator < 0 || !ulong.TryParse(
-                argument.AsSpan(valueStart, (valueEnd < 0 ? argument.Length : valueEnd) - valueStart),
+            argument.AsSpan(valueStart, valueEnd - valueStart),
                 NumberStyles.None,
                 CultureInfo.InvariantCulture,
                 out ulong size))

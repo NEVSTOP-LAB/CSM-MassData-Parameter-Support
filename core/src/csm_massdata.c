@@ -268,12 +268,13 @@ static void csm_internal_record_read_local(uint64_t start, uint64_t size)
     csm_internal_status_guard_unlock();
 }
 
-static void csm_internal_copy_read_status(csm_massdata_operation_t *operation)
+static void csm_internal_copy_read_status(csm_massdata_operation_t *operation, const csm_header_t *header)
 {
     if (operation != NULL) {
         csm_internal_status_guard_lock();
-        operation->start = g_ctx.last_read_start;
-        operation->size = g_ctx.last_read_size;
+        operation->start = (int32_t)(g_ctx.last_read_start % header->capacity);
+        operation->size = (int32_t)g_ctx.last_read_size;
+        operation->total = (int32_t)header->capacity;
         csm_internal_status_guard_unlock();
     }
 }
@@ -1421,9 +1422,7 @@ static int csm_internal_parse_u64(const char **pp, uint64_t *out)
 
 static csm_massdata_status_t csm_internal_parse_argument(const char *argument,
                                             uint64_t *start_out,
-                                            uint64_t *size_out,
-                                            char *data_type,
-                                            size_t data_type_cap)
+                                            uint64_t *size_out)
 {
     const char *p;
     uint64_t start;
@@ -1449,32 +1448,6 @@ static csm_massdata_status_t csm_internal_parse_argument(const char *argument,
     p += 5;
     if (!csm_internal_parse_u64(&p, &size)) {
         return CSM_MASSDATA_ERR_PARSE;
-    }
-    if (data_type != NULL && data_type_cap > 0u) {
-        data_type[0] = '\0';
-    }
-    if (*p == '\0') {
-        *start_out = start;
-        *size_out = size;
-        return CSM_MASSDATA_OK;
-    }
-    if (*p != ';') {
-        return CSM_MASSDATA_ERR_PARSE;
-    }
-    p++;
-    if (strncmp(p, "DataType:", 9u) != 0) {
-        return CSM_MASSDATA_ERR_PARSE;
-    }
-    p += 9;
-    if (strpbrk(p, ";<>") != NULL) {
-        return CSM_MASSDATA_ERR_PARSE;
-    }
-    if (data_type != NULL && data_type_cap > 0u) {
-        size_t len = strlen(p);
-        if (len + 1u > data_type_cap) {
-            return CSM_MASSDATA_ERR_BUFFER_TOO_SMALL;
-        }
-        memcpy(data_type, p, len + 1u);
     }
     *start_out = start;
     *size_out = size;
@@ -2459,15 +2432,6 @@ static csm_massdata_status_t csm_internal_encode_data(const void *data,
     if (data_size > 0u && data == NULL) {
         return CSM_MASSDATA_ERR_INVALID_ARG;
     }
-    if (data_type != NULL) {
-        size_t dt_len = strlen(data_type);
-        if (dt_len + 1u > CSM_MASSDATA_MAX_DATATYPE_LEN) {
-            return CSM_MASSDATA_ERR_INVALID_ARG;
-        }
-        if (strpbrk(data_type, ";<>") != NULL) {
-            return CSM_MASSDATA_ERR_INVALID_ARG;
-        }
-    }
     st = csm_internal_ensure_attached();
     if (st != CSM_MASSDATA_OK) {
         return st;
@@ -2505,14 +2469,15 @@ static csm_massdata_status_t csm_internal_encode_data(const void *data,
         csm_internal_local_write_unlock();
         return CSM_MASSDATA_ERR_NO_MEMORY;
     }
+    offset = (size_t)(start % h.capacity);
     if (data_type != NULL) {
         written = snprintf(local_arg, sizeof(local_arg),
                            CSM_PREFIX "Start:%" PRIu64 ";Size:%" PRIu64 ";DataType:%s",
-                           start, (uint64_t)data_size, data_type);
+                           (uint64_t)offset, (uint64_t)data_size, data_type);
     } else {
         written = snprintf(local_arg, sizeof(local_arg),
                            CSM_PREFIX "Start:%" PRIu64 ";Size:%" PRIu64,
-                           start, (uint64_t)data_size);
+                           (uint64_t)offset, (uint64_t)data_size);
     }
     if (written < 0 || (size_t)written >= sizeof(local_arg) ||
         (size_t)written >= argument_cap) {
@@ -2530,7 +2495,6 @@ static csm_massdata_status_t csm_internal_encode_data(const void *data,
     csm_internal_publish_header(ctrl.view, &pending);
     csm_internal_memory_barrier();
     if (data_size > 0u) {
-        offset = (size_t)(start % h.capacity);
         first_run = (size_t)h.capacity - offset;
         if (data_size <= first_run) {
             memcpy((unsigned char *)data_map.view + offset, data, data_size);
@@ -2563,7 +2527,7 @@ static csm_massdata_status_t csm_internal_encode_data(const void *data,
     return CSM_MASSDATA_OK;
 }
 
-csm_massdata_status_t CSM_ConfigMassDataParameterCacheSize(size_t size)
+csm_massdata_status_t CSM_ConfigMassDataParameterCacheSize(int32_t size)
 {
     access_guard_t guard;
     control_map_t ctrl;
@@ -2576,7 +2540,7 @@ csm_massdata_status_t CSM_ConfigMassDataParameterCacheSize(size_t size)
     uint64_t floor;
     uint64_t old_gen;
 
-    if (size == 0u || (uint64_t)size > CSM_MAX_CAPACITY) {
+    if (size <= 0 || (uint64_t)size > CSM_MAX_CAPACITY) {
         return CSM_MASSDATA_ERR_INVALID_ARG;
     }
     st = csm_internal_ensure_attached();
@@ -2693,7 +2657,11 @@ csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
     if (data_size_out == NULL) {
         return CSM_MASSDATA_ERR_INVALID_ARG;
     }
-    st = csm_internal_parse_argument(argument, &start, &size, NULL, 0u);
+    if (argument != NULL && argument[0] == '\0') {
+        *data_size_out = 0u;
+        return CSM_MASSDATA_OK;
+    }
+    st = csm_internal_parse_argument(argument, &start, &size);
     if (st != CSM_MASSDATA_OK) {
         return st;
     }
@@ -2724,7 +2692,7 @@ csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
             if (st == CSM_MASSDATA_OK &&
                 (!csm_internal_load_active_header(ctrl.view, &h, NULL) || h.state != 0u)) {
                 csm_internal_unmap_control(&ctrl);
-                st = CSM_MASSDATA_ERR_OVERWRITTEN;
+                st = CSM_MASSDATA_ERR_IO;
             }
             if (st == CSM_MASSDATA_OK) {
                 map_status = csm_internal_map_data(&h, &data_map);
@@ -2765,9 +2733,7 @@ csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
                 return map_status;
             }
         }
-        if (size > h.capacity || start < h.floor || start > h.write_total ||
-            (size > 0u && start > UINT64_MAX - size) ||
-            start + size > h.write_total) {
+        if (size > h.capacity || start >= h.capacity) {
             csm_internal_unmap_data(&data_map);
             csm_internal_unmap_control(&ctrl);
             csm_internal_release_access(&guard);
@@ -2776,10 +2742,10 @@ csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
             } else {
                 csm_internal_local_read_unlock();
             }
-            return CSM_MASSDATA_ERR_OVERWRITTEN;
+            return CSM_MASSDATA_ERR_INVALID_ARG;
         }
         if (size > 0u) {
-            size_t offset = (size_t)(start % h.capacity);
+            size_t offset = (size_t)start;
             size_t first_run = (size_t)h.capacity - offset;
             if ((size_t)size <= first_run) {
                 memcpy(data, (const unsigned char *)data_map.view + offset, (size_t)size);
@@ -2816,7 +2782,11 @@ csm_massdata_status_t CSM_MassDataResolveArgument(const char *argument, size_t *
     if (data_size_out == NULL) {
         return CSM_MASSDATA_ERR_INVALID_ARG;
     }
-    st = csm_internal_parse_argument(argument, &start, &size, NULL, 0u);
+    if (argument != NULL && argument[0] == '\0') {
+        *data_size_out = 0u;
+        return CSM_MASSDATA_OK;
+    }
+    st = csm_internal_parse_argument(argument, &start, &size);
     if (st != CSM_MASSDATA_OK) {
         return st;
     }
@@ -2864,8 +2834,7 @@ csm_massdata_status_t CSM_MassDataResolveArgument(const char *argument, size_t *
                 continue;
             }
         }
-        if (size > h.capacity || start < h.floor || start > h.write_total ||
-            (size > 0u && start > UINT64_MAX - size) || start + size > h.write_total) {
+        if (size > h.capacity || start >= h.capacity) {
             csm_internal_unmap_control(&ctrl);
             csm_internal_release_access(&guard);
             if (exclusive) {
@@ -2873,7 +2842,7 @@ csm_massdata_status_t CSM_MassDataResolveArgument(const char *argument, size_t *
             } else {
                 csm_internal_local_read_unlock();
             }
-            return CSM_MASSDATA_ERR_OVERWRITTEN;
+            return CSM_MASSDATA_ERR_INVALID_ARG;
         }
         *data_size_out = (size_t)size;
         csm_internal_unmap_control(&ctrl);
@@ -2885,7 +2854,7 @@ csm_massdata_status_t CSM_MassDataResolveArgument(const char *argument, size_t *
         }
         return CSM_MASSDATA_OK;
     }
-    return CSM_MASSDATA_ERR_OVERWRITTEN;
+    return CSM_MASSDATA_ERR_IO;
 }
 
 csm_massdata_status_t CSM_MassDataDataTypeString(const char *argument,
@@ -2894,15 +2863,23 @@ csm_massdata_status_t CSM_MassDataDataTypeString(const char *argument,
                                                  char *data_type,
                                                  size_t data_type_cap)
 {
-    csm_massdata_status_t st;
-    uint64_t start;
-    uint64_t size;
+    const char *type_start;
+    const char *type_end;
+    size_t type_len;
     if (argument == NULL || data_type == NULL || data_type_cap == 0u) {
         return CSM_MASSDATA_ERR_INVALID_ARG;
     }
-    st = csm_internal_parse_argument(argument, &start, &size, data_type, data_type_cap);
-    if (st != CSM_MASSDATA_OK) {
-        return st;
+    type_start = strstr(argument, "DataType:");
+    if (type_start != NULL) {
+        type_start += sizeof("DataType:") - 1u;
+        type_end = strchr(type_start, ';');
+        type_len = type_end == NULL ? strlen(type_start) : (size_t)(type_end - type_start);
+    } else {
+        type_start = "";
+        type_len = 0u;
+    }
+    if (type_len >= data_type_cap) {
+        return CSM_MASSDATA_ERR_BUFFER_TOO_SMALL;
     }
     if (argument_dup != NULL) {
         size_t len = strlen(argument);
@@ -2911,12 +2888,14 @@ csm_massdata_status_t CSM_MassDataDataTypeString(const char *argument,
         }
         memcpy(argument_dup, argument, len + 1u);
     }
+    memmove(data_type, type_start, type_len);
+    data_type[type_len] = '\0';
     return CSM_MASSDATA_OK;
 }
 
 csm_massdata_status_t CSM_MassDataParameterStatus(csm_massdata_operation_t *active_read,
                                                   csm_massdata_operation_t *active_write,
-                                                  size_t *cache_size)
+                                                  int32_t *cache_size)
 {
     access_guard_t guard;
     control_map_t ctrl;
@@ -2945,14 +2924,15 @@ csm_massdata_status_t CSM_MassDataParameterStatus(csm_massdata_operation_t *acti
             st = csm_internal_ensure_clean_exclusive(&ctrl, &h);
             if (st == CSM_MASSDATA_OK) {
                 if (active_read != NULL) {
-                    csm_internal_copy_read_status(active_read);
+                    csm_internal_copy_read_status(active_read, &h);
                 }
                 if (active_write != NULL) {
-                    active_write->start = h.last_write_start;
-                    active_write->size = h.last_write_size;
+                    active_write->start = (int32_t)(h.last_write_start % h.capacity);
+                    active_write->size = (int32_t)h.last_write_size;
+                    active_write->total = (int32_t)h.capacity;
                 }
                 if (cache_size != NULL) {
-                    *cache_size = (size_t)h.capacity;
+                    *cache_size = (int32_t)h.capacity;
                 }
                 csm_internal_unmap_control(&ctrl);
             }
@@ -2962,14 +2942,15 @@ csm_massdata_status_t CSM_MassDataParameterStatus(csm_massdata_operation_t *acti
         return st;
     }
     if (active_read != NULL) {
-        csm_internal_copy_read_status(active_read);
+        csm_internal_copy_read_status(active_read, &h);
     }
     if (active_write != NULL) {
-        active_write->start = h.last_write_start;
-        active_write->size = h.last_write_size;
+        active_write->start = (int32_t)(h.last_write_start % h.capacity);
+        active_write->size = (int32_t)h.last_write_size;
+        active_write->total = (int32_t)h.capacity;
     }
     if (cache_size != NULL) {
-        *cache_size = (size_t)h.capacity;
+        *cache_size = (int32_t)h.capacity;
     }
     csm_internal_unmap_control(&ctrl);
     csm_internal_release_access(&guard);

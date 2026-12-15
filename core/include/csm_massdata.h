@@ -18,8 +18,8 @@ extern "C" {
 #  define CSM_MASSDATA_API __attribute__((visibility("default")))
 #endif
 
-#define CSM_MASSDATA_ABI_VERSION          1u
-#define CSM_MASSDATA_DEFAULT_CACHE_SIZE   ((size_t)(50u * 1024u * 1024u))
+#define CSM_MASSDATA_ABI_VERSION          2u
+#define CSM_MASSDATA_DEFAULT_CACHE_SIZE   ((size_t)50000000u)
 #define CSM_MASSDATA_MAX_ARGUMENT_LEN     256u
 #define CSM_MASSDATA_MAX_DATATYPE_LEN     128u
 
@@ -39,11 +39,12 @@ enum {
 };
 
 typedef struct csm_massdata_operation_s {
-    uint64_t start;
-    uint64_t size;
+    int32_t start;
+    int32_t size;
+    int32_t total;
 } csm_massdata_operation_t;
 
-CSM_MASSDATA_API csm_massdata_status_t CSM_ConfigMassDataParameterCacheSize(size_t size);
+CSM_MASSDATA_API csm_massdata_status_t CSM_ConfigMassDataParameterCacheSize(int32_t size);
 
 CSM_MASSDATA_API csm_massdata_status_t CSM_ConvertMassDataToArgument(const void *data,
                                                                       size_t data_size,
@@ -72,7 +73,7 @@ CSM_MASSDATA_API csm_massdata_status_t CSM_MassDataDataTypeString(const char *ar
 
 CSM_MASSDATA_API csm_massdata_status_t CSM_MassDataParameterStatus(csm_massdata_operation_t *active_read,
                                                                    csm_massdata_operation_t *active_write,
-                                                                   size_t *cache_size);
+                                                                   int32_t *cache_size);
 
 CSM_MASSDATA_API csm_massdata_status_t CSM_MassDataGetArenaInfo(uint64_t *capacity,
                                                                  uint64_t *generation,

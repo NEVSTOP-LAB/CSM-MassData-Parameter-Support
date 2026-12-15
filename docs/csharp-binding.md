@@ -21,7 +21,7 @@ string argument = CsmMassData.ConvertMassDataToArgument(new byte[] { 1, 2, 3 });
 byte[] restored = CsmMassData.ConvertArgumentToMassData(argument);
 ```
 
-出错时抛出 `CsmMassDataException`，通过 `Status` 给出与 C 接口一致的状态。容量和最近写入状态是区域级的；最近读取状态只属于当前进程。改变容量会使该区域旧参数失效，相同容量配置不切换数据区。
+出错时抛出 `CsmMassDataException`，通过 `Status` 给出与 C 接口一致的状态。容量和最近写入状态是区域级的；最近读取状态只属于当前进程。改变容量会替换数据区，相同容量配置不切换数据区。旧参数不检测覆盖或数据区替换。
 
 ## 检查与测试
 

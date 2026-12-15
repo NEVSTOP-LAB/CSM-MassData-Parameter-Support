@@ -7,7 +7,7 @@
   - 带数据类型的编码 / 解码往返
   - 数据类型解析（CSM - MassData Data Type String）
   - 解析错误的处理
-  - 环形缓冲区覆盖检测
+    - 环形缓冲区覆盖后的读取
   - 输出缓冲区与缓存容量边界
   - 并发访问下的线程安全
 
@@ -45,7 +45,6 @@ class CsmMassDataTests(unittest.TestCase):
     """覆盖共享核心 Python 绑定的公开接口。"""
 
     def setUp(self) -> None:
-        # 每个用例都从一个干净的较小缓冲区开始，避免相互影响。
         self.assertEqual(
             CSM_ConfigMassDataParameterCacheSize(4096), CsmMassDataStatus.OK
         )
@@ -61,6 +60,10 @@ class CsmMassDataTests(unittest.TestCase):
             CsmMassDataStatus.ERR_INVALID_ARG,
         )
         self.assertEqual(
+            CSM_ConfigMassDataParameterCacheSize(2**32 + 1),
+            CsmMassDataStatus.ERR_INVALID_ARG,
+        )
+        self.assertEqual(
             CSM_ConfigMassDataParameterCacheSize(1024), CsmMassDataStatus.OK
         )
         status, r, w, cache = CSM_MassDataParameterStatus()
@@ -68,6 +71,8 @@ class CsmMassDataTests(unittest.TestCase):
         self.assertEqual(cache, 1024)
         self.assertEqual(r.size, 0)
         self.assertEqual(w.size, 0)
+        self.assertEqual(r.total, 1024)
+        self.assertEqual(w.total, 1024)
 
     # 测试：不带数据类型的编码 / 解码往返
     def test_roundtrip_plain(self) -> None:
@@ -114,10 +119,6 @@ class CsmMassDataTests(unittest.TestCase):
         for bad in (
             "garbage",
             "<MassData>Start:abc;Size:1",
-            "<MassData>Start:0;Size:1;wrong",
-            "<MassData>Start:0;Size:1;DataType:bad;value",
-            "<MassData>Start:0;Size:1;DataType:bad<value",
-            "<MassData>Start:0;Size:1;DataType:bad>value",
             # 超出 64 位无符号整数范围
             "<MassData>Start:18446744073709551616;Size:0",
         ):
@@ -126,8 +127,15 @@ class CsmMassDataTests(unittest.TestCase):
                              msg=f"argument should fail to parse: {bad!r}")
             self.assertEqual(data, b"")
 
-    # 测试：旧数据被环形缓冲区覆盖后，应报告 OVERWRITTEN
-    def test_overwrite_detection(self) -> None:
+        status, data = CSM_ConvertArgumentToMassData("")
+        self.assertEqual((status, data), (CsmMassDataStatus.OK, b""))
+        status, argument = CSM_ConvertMassDataToArgument(b"value")
+        self.assertEqual(status, CsmMassDataStatus.OK)
+        status, data = CSM_ConvertArgumentToMassData(argument + ";other")
+        self.assertEqual((status, data), (CsmMassDataStatus.OK, b"value"))
+
+    # 测试：旧参数读取当前位置的数据
+    def test_overwritten_argument_reads_current_data(self) -> None:
         # 缓冲区故意设得很小，后续写入会把第一份数据挤掉。
         self.assertEqual(
             CSM_ConfigMassDataParameterCacheSize(32), CsmMassDataStatus.OK
@@ -137,8 +145,8 @@ class CsmMassDataTests(unittest.TestCase):
         status, _filler_arg = CSM_ConvertMassDataToArgument(bytes(range(32)))
         self.assertEqual(status, CsmMassDataStatus.OK)
         status, restored = CSM_ConvertArgumentToMassData(first_arg)
-        self.assertEqual(status, CsmMassDataStatus.ERR_OVERWRITTEN)
-        self.assertEqual(restored, b"")
+        self.assertEqual(status, CsmMassDataStatus.OK)
+        self.assertEqual(restored, bytes(range(24, 32)))
 
     # 测试：写入数据大于缓冲区容量时返回 CACHE_TOO_SMALL
     def test_cache_too_small(self) -> None:
@@ -167,18 +175,16 @@ class CsmMassDataTests(unittest.TestCase):
         self.assertEqual(r.size, len(payload))
         self.assertEqual(cache, 1024)
 
-    # 测试：编码时拒绝包含非法字符的数据类型
-    def test_encode_rejects_bad_data_type(self) -> None:
-        for bad in (";", "<", ">", "1D I32;extra"):
-            status, arg = CSM_ConvertMassDataToArgumentWithDataType(b"x", bad)
-            self.assertEqual(status, CsmMassDataStatus.ERR_INVALID_ARG,
-                             msg=f"data_type should be rejected: {bad!r}")
-            self.assertEqual(arg, "")
+    def test_encode_preserves_data_type(self) -> None:
+        for data_type in (";", "<", ">", "1D I32;extra"):
+            status, arg = CSM_ConvertMassDataToArgumentWithDataType(b"x", data_type)
+            self.assertEqual(status, CsmMassDataStatus.OK)
+            self.assertTrue(arg.endswith(";DataType:" + data_type))
 
-        # 数据类型超长时返回 INVALID_ARG。
         too_long = "x" * CSM_MASSDATA_MAX_DATATYPE_LEN
         status, arg = CSM_ConvertMassDataToArgumentWithDataType(b"x", too_long)
-        self.assertEqual(status, CsmMassDataStatus.ERR_INVALID_ARG)
+        self.assertEqual(status, CsmMassDataStatus.OK)
+        self.assertTrue(arg.endswith(too_long))
 
     def test_unknown_status_is_preserved(self) -> None:
         status = _status(-1234)
@@ -192,12 +198,16 @@ class CsmMassDataTests(unittest.TestCase):
         # 含末尾 NUL 的等价长度上限校验
         self.assertLess(len(arg) + 1, CSM_MASSDATA_MAX_ARGUMENT_LEN)
 
-    # 测试：CSM_MassDataDataTypeString 对非法输入返回错误，但 dup 仍为输入
+    # 测试：类型提取保留输入副本
     def test_data_type_string_invalid(self) -> None:
         status, dup, dtype = CSM_MassDataDataTypeString("garbage")
-        self.assertEqual(status, CsmMassDataStatus.ERR_PARSE)
+        self.assertEqual(status, CsmMassDataStatus.OK)
         self.assertEqual(dup, "garbage")
         self.assertEqual(dtype, "")
+
+        status, dup, dtype = CSM_MassDataDataTypeString("prefix DataType:I32;other")
+        self.assertEqual((status, dup, dtype),
+                 (CsmMassDataStatus.OK, "prefix DataType:I32;other", "I32"))
 
         status, dup, dtype = CSM_MassDataDataTypeString(None)  # type: ignore[arg-type]
         self.assertEqual(status, CsmMassDataStatus.ERR_INVALID_ARG)
@@ -247,13 +257,13 @@ class CsmMassDataTests(unittest.TestCase):
         self.assertEqual(status, CsmMassDataStatus.ERR_PARSE)
         self.assertEqual(data, b"")
 
-    # 测试：解析端的 DataType 长度限制与 C 端一致
-    def test_parse_rejects_overlong_data_type(self) -> None:
-        too_long = "x" * CSM_MASSDATA_MAX_DATATYPE_LEN  # 含末尾 NUL 后超限
+    def test_parse_long_data_type(self) -> None:
+        too_long = "x" * CSM_MASSDATA_MAX_DATATYPE_LEN
         arg = f"<MassData>Start:0;Size:0;DataType:{too_long}"
         status, dup, dtype = CSM_MassDataDataTypeString(arg)
-        self.assertEqual(status, CsmMassDataStatus.ERR_BUFFER_TOO_SMALL)
-        self.assertEqual(dtype, "")
+        self.assertEqual(status, CsmMassDataStatus.OK)
+        self.assertEqual(dup, arg)
+        self.assertEqual(dtype, too_long)
 
     def test_decode_rejects_size_above_core_limit(self) -> None:
         status, data = CSM_ConvertArgumentToMassData(
@@ -285,18 +295,18 @@ class CsmMassDataTests(unittest.TestCase):
         self.assertEqual(status, CsmMassDataStatus.OK)
         self.assertEqual(restored, b"fedcba")
 
-    # 测试：失效参数的大 Size 不触发按 Size 的预分配
-    def test_stale_large_argument_does_not_allocate(self) -> None:
+    # 测试：超出容量的 Size 不触发按 Size 的预分配
+    def test_oversized_argument_does_not_allocate(self) -> None:
         import tracemalloc
 
-        stale = "<MassData>Start:0;Size:268435456"
+        argument = "<MassData>Start:0;Size:268435456"
         tracemalloc.start()
         try:
-            status, data = CSM_ConvertArgumentToMassData(stale)
+            status, data = CSM_ConvertArgumentToMassData(argument)
             _, peak = tracemalloc.get_traced_memory()
         finally:
             tracemalloc.stop()
-        self.assertEqual(status, CsmMassDataStatus.ERR_OVERWRITTEN)
+        self.assertEqual(status, CsmMassDataStatus.ERR_INVALID_ARG)
         self.assertEqual(data, b"")
         self.assertLess(peak, 16 * 1024 * 1024)
 

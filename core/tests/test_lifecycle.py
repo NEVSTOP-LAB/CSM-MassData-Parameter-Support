@@ -21,7 +21,6 @@ FNV_PRIME = 1099511628211
 SLOT_SIZE = 512
 ACTIVE_OFFSET = 1024
 HEADER_CRC_OFFSET = 232
-ERR_OVERWRITTEN = -4
 ERR_IO = -7
 ERR_ARENA_NAME = -9
 
@@ -36,7 +35,7 @@ def arena_leaf(name: str) -> str:
 
 def load_core(library: str) -> ctypes.CDLL:
     core = ctypes.CDLL(library)
-    core.CSM_ConfigMassDataParameterCacheSize.argtypes = [ctypes.c_size_t]
+    core.CSM_ConfigMassDataParameterCacheSize.argtypes = [ctypes.c_int32]
     core.CSM_ConfigMassDataParameterCacheSize.restype = ctypes.c_int
     core.CSM_ConvertMassDataToArgument.argtypes = [
         ctypes.c_void_p, ctypes.c_size_t, ctypes.c_char_p, ctypes.c_size_t]
@@ -107,7 +106,7 @@ def child_recovery(library: str) -> int:
     with open(control_path(), "r+b") as control:
         control.seek(active * SLOT_SIZE)
         control.write(bytes(header))
-    expected = [(ERR_OVERWRITTEN, b""), (0, payloads[1]), (0, payloads[2])]
+    expected = [(0, payload) for payload in payloads]
     actual = [read(core, argument) for argument in arguments]
     if actual != expected:
         print("recovery result", [status for status, _ in actual])
@@ -331,7 +330,7 @@ def test_attach_detach_race(args, runtime: pathlib.Path) -> None:
 
 def test_recovery(args, runtime: pathlib.Path) -> None:
     expect_ok(run_child(args, "recovery", f"recovery-{os.getpid()}", runtime),
-              "interrupted write only invalidates the overwritten range")
+              "interrupted write preserves unchanged data")
 
 
 def test_control_seq(args, runtime: pathlib.Path) -> None:
