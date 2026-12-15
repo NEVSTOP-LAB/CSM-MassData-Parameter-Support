@@ -14,6 +14,8 @@ import ctypes
 import enum
 import os
 import pathlib
+import struct
+import sys
 from typing import Optional, Tuple, Union
 
 CSM_MASSDATA_DEFAULT_CACHE_SIZE: int = 50 * 1024 * 1024
@@ -68,8 +70,10 @@ def _library_path() -> str:
         "libcsm_massdata.so",
         "libcsm_massdata.so.1",
     )
-    for directory in (root / "build" / "win64", root / "build" / "linux64",
-                      root / "build" / "bin", pathlib.Path(__file__).resolve().parent):
+    bits = struct.calcsize("P") * 8
+    platform = "win" if sys.platform.startswith("win") else "linux"
+    for directory in (root / "build" / f"{platform}{bits}", root / "build" / "bin",
+                      pathlib.Path(__file__).resolve().parent):
         for name in names:
             candidate = directory / name
             if candidate.is_file():

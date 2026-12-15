@@ -24,16 +24,6 @@ import threading
 import unittest
 
 # 让脚本以 ``python _test/test_csm_massdata.py`` 直接运行也能找到模块。
-_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-os.environ.setdefault(
-    "CSM_MASSDATA_LIBRARY",
-    os.path.join(
-        _ROOT,
-        "build",
-        "win64" if os.name == "nt" else "linux64",
-        "csm_massdata.dll" if os.name == "nt" else "libcsm_massdata.so",
-    ),
-)
 os.environ.setdefault("CSM_MASSDATA_ARENA", f"python-test-{os.getpid()}")
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 

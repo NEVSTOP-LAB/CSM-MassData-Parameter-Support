@@ -48,6 +48,11 @@ if(BUILD_TESTING)
   set_target_properties(mp_b PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
+  add_executable(labview_scope tests/scope_launcher.c)
+  set_target_properties(labview_scope PROPERTIES
+    OUTPUT_NAME labview
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_Interpreter_FOUND)
     add_test(NAME multiprocess
@@ -62,5 +67,9 @@ if(BUILD_TESTING)
       COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_crash_recovery.py"
               --library "$<TARGET_FILE:csm_massdata>"
               --python-worker "${CMAKE_CURRENT_SOURCE_DIR}/tests/crash_writer.py")
+    add_test(NAME labview_scope
+      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_labview_scope.py"
+              --launcher "$<TARGET_FILE:labview_scope>"
+              --a "$<TARGET_FILE:mp_a>" --b "$<TARGET_FILE:mp_b>")
   endif()
 endif()

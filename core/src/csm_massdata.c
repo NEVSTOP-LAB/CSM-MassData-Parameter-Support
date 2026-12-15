@@ -1,6 +1,7 @@
 #define _CRT_SECURE_NO_WARNINGS
 #if !defined(_WIN32)
 #define _GNU_SOURCE
+#define _FILE_OFFSET_BITS 64
 #endif
 
 #include "csm_massdata.h"
@@ -16,6 +17,7 @@
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <tlhelp32.h>
 #include <wchar.h>
 #else
 #include <dirent.h>
@@ -200,6 +202,53 @@ static void attach_guard_unlock(void)
 #else
     pthread_mutex_unlock(&g_attach_guard);
 #endif
+}
+
+static int ascii_equal_ci(const char *a, const char *b)
+{
+    while (*a != '\0' && *b != '\0') {
+        char ca = *a++;
+        char cb = *b++;
+        if (ca >= 'A' && ca <= 'Z') {
+            ca = (char)(ca - 'A' + 'a');
+        }
+        if (cb >= 'A' && cb <= 'Z') {
+            cb = (char)(cb - 'A' + 'a');
+        }
+        if (ca != cb) {
+            return 0;
+        }
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+static int process_name_is_labview(const char *name)
+{
+    const char *base;
+    size_t len;
+    if (name == NULL) {
+        return 0;
+    }
+    base = name;
+    while (*name != '\0') {
+        if (*name == '/' || *name == '\\') {
+            base = name + 1;
+        }
+        name++;
+    }
+    len = strlen(base);
+    if (len > 4u && ascii_equal_ci(base + len - 4u, ".exe")) {
+        len -= 4u;
+    }
+    if (len != 7u) {
+        return 0;
+    }
+    {
+        char trial[8];
+        memcpy(trial, base, 7u);
+        trial[7] = '\0';
+        return ascii_equal_ci(trial, "labview");
+    }
 }
 
 static void memory_barrier(void)
@@ -437,6 +486,49 @@ static uint64_t os_instance_seed(void)
            (uint64_t)(uintptr_t)&g_ctx;
 }
 
+static uint32_t os_current_pid(void)
+{
+    return (uint32_t)GetCurrentProcessId();
+}
+
+static uint32_t os_find_labview_pid(void)
+{
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    DWORD pid;
+    int depth;
+    uint32_t found = 0;
+    if (snapshot == INVALID_HANDLE_VALUE) {
+        return 0;
+    }
+    pid = GetCurrentProcessId();
+    for (depth = 0; depth < 32; depth++) {
+        PROCESSENTRY32 entry;
+        BOOL ok;
+        int exists = 0;
+        entry.dwSize = (DWORD)sizeof(entry);
+        ok = Process32First(snapshot, &entry);
+        while (ok) {
+            if (entry.th32ProcessID == pid) {
+                exists = 1;
+                if (process_name_is_labview(entry.szExeFile)) {
+                    found = (uint32_t)pid;
+                }
+                break;
+            }
+            ok = Process32Next(snapshot, &entry);
+        }
+        if (!exists || found != 0u) {
+            break;
+        }
+        if (entry.th32ParentProcessID == 0u || entry.th32ParentProcessID == pid) {
+            break;
+        }
+        pid = entry.th32ParentProcessID;
+    }
+    CloseHandle(snapshot);
+    return found;
+}
+
 #else
 
 static int os_getenv(const char *name, char *out, size_t cap)
@@ -600,6 +692,72 @@ static uint64_t os_instance_seed(void)
     clock_gettime(CLOCK_REALTIME, &ts);
     return (uint64_t)ts.tv_sec ^ ((uint64_t)ts.tv_nsec << 32) ^
            ((uint64_t)getpid() << 16) ^ (uint64_t)(uintptr_t)&g_ctx;
+}
+
+static uint32_t os_current_pid(void)
+{
+    return (uint32_t)getpid();
+}
+
+static int read_process_status(uint32_t pid, char *name, size_t cap, uint32_t *ppid)
+{
+    char path[64];
+    char line[1024];
+    char *open;
+    char *close;
+    char *p;
+    FILE *file;
+    snprintf(path, sizeof(path), "/proc/%lu/stat", (unsigned long)pid);
+    file = fopen(path, "r");
+    if (file == NULL) {
+        return 0;
+    }
+    if (fgets(line, sizeof(line), file) == NULL) {
+        fclose(file);
+        return 0;
+    }
+    fclose(file);
+    open = strchr(line, '(');
+    close = strrchr(line, ')');
+    if (open == NULL || close == NULL || close <= open ||
+        (size_t)(close - open) >= cap) {
+        return 0;
+    }
+    memcpy(name, open + 1, (size_t)(close - open - 1));
+    name[close - open - 1] = '\0';
+    p = close + 1;
+    while (*p == ' ') {
+        p++;
+    }
+    if (*p != '\0') {
+        p++;
+    }
+    while (*p == ' ') {
+        p++;
+    }
+    *ppid = (uint32_t)strtoul(p, NULL, 10);
+    return 1;
+}
+
+static uint32_t os_find_labview_pid(void)
+{
+    uint32_t pid = (uint32_t)getpid();
+    int depth;
+    for (depth = 0; depth < 32; depth++) {
+        char name[64];
+        uint32_t parent = 0;
+        if (!read_process_status(pid, name, sizeof(name), &parent)) {
+            return 0;
+        }
+        if (process_name_is_labview(name)) {
+            return pid;
+        }
+        if (parent <= 1u || parent == pid) {
+            return 0;
+        }
+        pid = parent;
+    }
+    return 0;
 }
 
 #endif
@@ -1066,7 +1224,13 @@ static csm_massdata_status_t attach_arena(void)
     os_file_t life;
     csm_acquire_result_t ar;
     if (!os_getenv("CSM_MASSDATA_ARENA", name, sizeof(name)) || name[0] == '\0') {
-        strcpy(name, "default");
+        uint32_t scope = os_find_labview_pid();
+        if (scope != 0u) {
+            snprintf(name, sizeof(name), "labview-%lu", (unsigned long)scope);
+        } else {
+            snprintf(name, sizeof(name), "process-%lu",
+                     (unsigned long)os_current_pid());
+        }
     }
     if (!arena_name_valid(name)) {
         return CSM_MASSDATA_ERR_ARENA_NAME;
