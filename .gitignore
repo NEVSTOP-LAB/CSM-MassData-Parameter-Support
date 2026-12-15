@@ -1,6 +1,7 @@
 *.aliases
 *.lvlps
 *.vip
+*.lvcsm
 *.UserState/
 
 # Visual Studio and .NET build artefacts
