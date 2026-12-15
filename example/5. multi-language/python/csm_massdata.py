@@ -3,7 +3,7 @@
 公开接口与 LabVIEW 插件、C 库保持名称和语义一致。缓冲区、游标、覆盖判定
 和并发控制由共享核心库提供，本模块只负责 Python 数据与 C 缓冲区的转换。
 
-库路径由 ``CSM_MASSDATA_LIBRARY`` 指定；未设置时尝试仓库本地构建目录，
+库路径由 ``CSM_MASSDATA_LIBRARY`` 指定；未设置时依次尝试模块目录和仓库本地构建目录，
 最后交给系统动态库搜索。区域名由 ``CSM_MASSDATA_ARENA`` 在进程首次使用
 核心前指定；未设置时，核心按最近的 LabVIEW 父进程或当前进程确定默认区域。
 """
@@ -77,7 +77,8 @@ def _library_path() -> str:
     configured = os.environ.get("CSM_MASSDATA_LIBRARY")
     if configured:
         return configured
-    root = pathlib.Path(__file__).resolve().parents[2]
+    module_directory = pathlib.Path(__file__).resolve().parent
+    root = module_directory.parents[2]
     names = (
         "csm_massdata.dll",
         "libcsm_massdata.so",
@@ -85,8 +86,8 @@ def _library_path() -> str:
     )
     bits = struct.calcsize("P") * 8
     platform = "win" if sys.platform.startswith("win") else "linux"
-    for directory in (root / "build" / f"{platform}{bits}", root / "build" / "bin",
-                      pathlib.Path(__file__).resolve().parent):
+    for directory in (module_directory, root / "build" / f"{platform}{bits}",
+                      root / "build" / "bin"):
         for name in names:
             candidate = directory / name
             if candidate.is_file():

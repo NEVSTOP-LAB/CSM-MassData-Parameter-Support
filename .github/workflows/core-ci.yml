@@ -5,13 +5,11 @@ on:
     paths:
       - 'core/**'
       - 'example/5. multi-language/**'
-      - '_test/**'
       - '.github/workflows/core-ci.yml'
   pull_request:
     paths:
       - 'core/**'
       - 'example/5. multi-language/**'
-      - '_test/**'
       - '.github/workflows/core-ci.yml'
   workflow_dispatch:
 

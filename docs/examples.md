@@ -4,6 +4,8 @@
 
 示例和核心必须使用同一份动态库实例。一个进程只加载一份匹配位数的核心库，进程内各语言绑定共享该实例；跨进程通过相同区域名通信。
 
+示例只依赖随包安装的 `example/` 和 `addons/MassData-Parameter/lib/`，不引用 `core/` 或 `_test/`。Python 与 C# 绑定位于 `example/5. multi-language/` 对应语言目录中，核心公开头文件由 `cmake --install` 安装到 `addons/MassData-Parameter/lib/include/`。
+
 ## 默认区域与共享
 
 第一次调用核心时：
@@ -48,7 +50,7 @@ $env:CSM_MASSDATA_ARENA = "my-session"
 
 ```powershell
 zig cc -target x86_64-windows-gnu -std=c11 -O2 -DCSM_FEATURE_BUILD `
-  -Icore\include "-Iexample\5. multi-language\native" -shared `
+  "-Iaddons\MassData-Parameter\lib\include" "-Iexample\5. multi-language\native" -shared `
   "example\5. multi-language\native\csm_feature.c" `
   build\win64\libcsm_massdata.dll.a -o build\win64\csm_feature.dll `
   -Wl,--out-implib,build\win64\libcsm_feature.dll.a
@@ -70,7 +72,7 @@ zig cc -target x86_64-windows-gnu -std=c11 -O2 -DCSM_FEATURE_BUILD `
 - `WriteText(string)`、`ReadText(string)`
 - `WriteBytes(byte[])`、`ReadBytes(string)`
 
-它调用 `_test/csharp/src/CsmMassData` 的绑定。构建并准备运行时文件：
+它引用同目录下 [CsmMassData](../example/5.%20multi-language/csharp/CsmMassData/) 绑定，用法见该目录的 [README](../example/5.%20multi-language/csharp/README.md)。构建并准备运行时文件：
 
 ```powershell
 dotnet build "example\5. multi-language\csharp\CsmFeature.Demo\CsmFeature.Demo.csproj"
@@ -93,7 +95,7 @@ dotnet "example\5. multi-language\csharp\CsmFeature.Demo\bin\Debug\net8.0\CsmFea
 - `write_text(text)`、`read_text(argument)`
 - `write_bytes(data)`、`read_bytes(argument)`
 
-模块会把仓库的 Python 绑定目录加入搜索路径。Python 需要与核心库位数匹配，并能在 `build/<平台><位数>`、模块目录或 `CSM_MASSDATA_LIBRARY` 指定的位置找到核心库。
+模块从自身目录导入同目录的 `csm_massdata.py` 绑定，用法见该目录的 [README](../example/5.%20multi-language/python/README.md)。Python 需要与核心库位数匹配，并能在 `CSM_MASSDATA_LIBRARY` 指定的位置、模块目录或源码仓库的 `build/<平台><位数>` 找到核心库。
 
 直接运行：
 

@@ -1,0 +1,89 @@
+#ifndef CSM_MASSDATA_H
+#define CSM_MASSDATA_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#if defined(_WIN32)
+#  if defined(CSM_MASSDATA_BUILD)
+#    define CSM_MASSDATA_API __declspec(dllexport)
+#  else
+#    define CSM_MASSDATA_API __declspec(dllimport)
+#  endif
+#else
+#  define CSM_MASSDATA_API __attribute__((visibility("default")))
+#endif
+
+#define CSM_MASSDATA_ABI_VERSION          1u
+#define CSM_MASSDATA_DEFAULT_CACHE_SIZE   ((size_t)(50u * 1024u * 1024u))
+#define CSM_MASSDATA_MAX_ARGUMENT_LEN     256u
+#define CSM_MASSDATA_MAX_DATATYPE_LEN     128u
+
+typedef int32_t csm_massdata_status_t;
+
+enum {
+    CSM_MASSDATA_OK                   =  0,
+    CSM_MASSDATA_ERR_INVALID_ARG      = -1,
+    CSM_MASSDATA_ERR_BUFFER_TOO_SMALL = -2,
+    CSM_MASSDATA_ERR_PARSE            = -3,
+    CSM_MASSDATA_ERR_OVERWRITTEN      = -4,
+    CSM_MASSDATA_ERR_CACHE_TOO_SMALL  = -5,
+    CSM_MASSDATA_ERR_NO_MEMORY        = -6,
+    CSM_MASSDATA_ERR_IO               = -7,
+    CSM_MASSDATA_ERR_ABI_MISMATCH     = -8,
+    CSM_MASSDATA_ERR_ARENA_NAME       = -9
+};
+
+typedef struct csm_massdata_operation_s {
+    uint64_t start;
+    uint64_t size;
+} csm_massdata_operation_t;
+
+CSM_MASSDATA_API csm_massdata_status_t CSM_ConfigMassDataParameterCacheSize(size_t size);
+
+CSM_MASSDATA_API csm_massdata_status_t CSM_ConvertMassDataToArgument(const void *data,
+                                                                      size_t data_size,
+                                                                      char *argument,
+                                                                      size_t argument_cap);
+
+CSM_MASSDATA_API csm_massdata_status_t CSM_ConvertMassDataToArgumentWithDataType(const void *data,
+                                                                                  size_t data_size,
+                                                                                  const char *data_type,
+                                                                                  char *argument,
+                                                                                  size_t argument_cap);
+
+CSM_MASSDATA_API csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
+                                                                      void *data,
+                                                                      size_t data_cap,
+                                                                      size_t *data_size_out);
+
+CSM_MASSDATA_API csm_massdata_status_t CSM_MassDataResolveArgument(const char *argument,
+                                                                   size_t *data_size_out);
+
+CSM_MASSDATA_API csm_massdata_status_t CSM_MassDataDataTypeString(const char *argument,
+                                                                  char *argument_dup,
+                                                                  size_t argument_dup_cap,
+                                                                  char *data_type,
+                                                                  size_t data_type_cap);
+
+CSM_MASSDATA_API csm_massdata_status_t CSM_MassDataParameterStatus(csm_massdata_operation_t *active_read,
+                                                                   csm_massdata_operation_t *active_write,
+                                                                   size_t *cache_size);
+
+CSM_MASSDATA_API csm_massdata_status_t CSM_MassDataGetArenaInfo(uint64_t *capacity,
+                                                                 uint64_t *generation,
+                                                                 uint64_t *write_total,
+                                                                 uint64_t *oldest,
+                                                                 uint64_t *instance_id);
+
+CSM_MASSDATA_API uint32_t CSM_MassDataGetAbiVersion(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

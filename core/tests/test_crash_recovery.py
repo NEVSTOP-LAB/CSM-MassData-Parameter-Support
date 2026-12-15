@@ -53,7 +53,7 @@ def main() -> int:
         os.environ["CSM_MASSDATA_RUNTIME_DIR"] = str(runtime)
         os.environ["CSM_MASSDATA_ARENA"] = f"crash-test-{os.getpid()}"
         root = pathlib.Path(__file__).resolve().parents[2]
-        sys.path.insert(0, str(root / "_test" / "python"))
+        sys.path.insert(0, str(root / "example" / "5. multi-language" / "python"))
         import csm_massdata  # noqa: E402
 
         capacity = 16 * 1024 * 1024

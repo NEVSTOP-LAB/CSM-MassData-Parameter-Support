@@ -1,8 +1,6 @@
 # CSM MassData Parameter Support —— C# 绑定
 
-本目录的类库调用仓库 [core](../../core) 中的共享核心。C# 不再保存环形缓冲区或游标，公开方法和异常状态保持原有用途。
-
-接口与区域语义见 [C 接口约定](../../docs/c-abi.md)。程序集可作为 LabVIEW 的 .NET 节点调用的功能类库，数据与其他语言、进程共享。
+`CsmMassData/` 是调用共享核心库 `csm_massdata` 的类库，公开方法和异常状态与 LabVIEW 插件的用途一致；缓冲区、游标和覆盖判定都在核心中，数据与其他语言、进程共享。`CsmFeature/` 是基于该绑定、可在 LabVIEW .NET 节点中加载的功能类库示例，`CsmFeature.Demo/` 是命令行演示。
 
 ## 前置条件
 
@@ -23,19 +21,4 @@ byte[] restored = CsmMassData.ConvertArgumentToMassData(argument);
 
 出错时抛出 `CsmMassDataException`，通过 `Status` 给出与 C 接口一致的状态。容量和最近写入状态是区域级的；最近读取状态只属于当前进程。改变容量会使该区域旧参数失效，相同容量配置不切换数据区。
 
-## 检查与测试
-
-不依赖 NuGet 的检查程序：
-
-```bash
-dotnet build core/tests/csharp/CsmMassDataCheck.csproj
-dotnet core/tests/csharp/bin/Debug/net8.0/CsmMassDataCheck.dll
-```
-
-MSTest 测试位于 `core/tests/csharp/mstest`，使用标准 MSTest 包，需要从 NuGet 还原：
-
-```bash
-dotnet test core/tests/csharp/mstest/CsmMassData.Tests.sln
-```
-
-测试启动代码设置独立区域和本地核心库路径。跨进程及与 C 交互的用例位于 `core/tests/`。
+读取超过 1 MiB 的参数时，绑定先由核心确认参数仍然有效，再分配数组；失效参数直接抛出 `Status` 为 `Overwritten` 的异常。
