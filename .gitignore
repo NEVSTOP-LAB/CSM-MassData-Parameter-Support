@@ -1,6 +1,7 @@
 *.aliases
 *.lvlps
 *.vip
+*.UserState/
 
 # Visual Studio and .NET build artefacts
 **/bin/**
@@ -28,3 +29,4 @@
 # Native shared-core build outputs
 build/
 .zig-cache/
+.0-1·--+

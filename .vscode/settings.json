@@ -17,5 +17,6 @@
         "Struct",
         "usecase"
     ],
-    "files.autoGuessEncoding": true
+    "files.autoGuessEncoding": true,
+    "cmake.sourceDirectory": "D:/CSM Framework/CSM-MassData-Parameter-Support/core"
 }
