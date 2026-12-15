@@ -52,13 +52,21 @@ jobs:
       - name: Build core
         run: cmake --build build/core --config Release --parallel
 
-      - name: CTest (Linux)
+      - name: Native C/C++ tests (Linux)
         if: runner.os == 'Linux'
-        run: ctest --test-dir build/core --output-on-failure
+        run: ctest --test-dir build/core -L native --output-on-failure
 
-      - name: CTest (Windows)
+      - name: Native C/C++ tests (Windows)
         if: runner.os == 'Windows'
-        run: ctest --test-dir build/core -C Release --output-on-failure
+        run: ctest --test-dir build/core -C Release -L native --output-on-failure
+
+      - name: Cross-process and recovery tests (Linux)
+        if: runner.os == 'Linux'
+        run: ctest --test-dir build/core -L integration --output-on-failure
+
+      - name: Cross-process and recovery tests (Windows)
+        if: runner.os == 'Windows'
+        run: ctest --test-dir build/core -C Release -L integration --output-on-failure
 
       - name: Locate build outputs (Linux)
         if: runner.os == 'Linux'

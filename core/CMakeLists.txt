@@ -45,6 +45,7 @@ if(BUILD_TESTING)
   set_target_properties(test_core PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
   add_test(NAME core_behavior COMMAND "$<TARGET_FILE:test_core>")
+  set_tests_properties(core_behavior PROPERTIES LABELS native)
 
   add_executable(bench_core tests/bench_core.c)
   target_link_libraries(bench_core PRIVATE csm_massdata)
@@ -87,5 +88,21 @@ if(BUILD_TESTING)
       COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_labview_scope.py"
               --launcher "$<TARGET_FILE:labview_scope>"
               --a "$<TARGET_FILE:mp_a>" --b "$<TARGET_FILE:mp_b>")
+    set_tests_properties(multiprocess cross_language crash_recovery labview_scope
+      PROPERTIES LABELS integration)
+  endif()
+
+  if(CSM_BUILD_FEATURE_EXAMPLE)
+    enable_language(CXX)
+    add_executable(test_native_cpp tests/test_native_cpp.cpp)
+    target_include_directories(test_native_cpp PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}/../examples/native")
+    target_link_libraries(test_native_cpp PRIVATE csm_feature csm_massdata)
+    set_target_properties(test_native_cpp PROPERTIES
+      CXX_STANDARD 17
+      CXX_STANDARD_REQUIRED ON
+      RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+    add_test(NAME native_cpp COMMAND "$<TARGET_FILE:test_native_cpp>")
+    set_tests_properties(native_cpp PROPERTIES LABELS native)
   endif()
 endif()

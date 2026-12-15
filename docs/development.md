@@ -103,17 +103,27 @@ dotnet test _test\csharp\_test\vs\CsmMassData.Tests.sln -c Release
 `.github/workflows/core-ci.yml` 在 `ubuntu-latest` 和 `windows-latest` 上使用托管运行器执行：
 
 - CMake 配置和 Release 构建。
-- CTest，包括原生行为、跨进程、强制终止恢复、实例范围和 Python/原生互操作。
+- 独立的 Native C/C++ 测试步骤：`core_behavior` 和 `native_cpp`（CTest 标签 `native`）。
+- 跨进程和恢复测试步骤（CTest 标签 `integration`）：进程通信、强制终止恢复、实例范围和混合位数。
 - 标准 MSTest、Python 绑定测试和示例跨语言检查。
 - C、Python、C# 基准，结果作为 workflow artifact 上传。
 
+`native_cpp` 在 `BUILD_TESTING` 和 `CSM_BUILD_FEATURE_EXAMPLE` 同时开启时构建，分别验证功能库写后核心读取、核心写后功能库读取和已覆盖参数被拒绝。
+
 本机没有可用的 NuGet 包源，MSTest 和 CI 中的完整构建通过该 workflow 验证。托管运行器的基准结果只用于报告和回归观察，不作固定性能阈值。
+
+单独运行原生 C/C++ 测试：
+
+```powershell
+ctest --test-dir build/core -L native --output-on-failure
+```
 
 ## 当前验证状态
 
-GitHub Actions 的 Core CI 已在 `ubuntu-latest` 和 `windows-latest` 上通过上述配置、构建、CTest、MSTest、Python 测试、示例检查和基准。Windows 10 本机另外通过：
+GitHub Actions 的 Core CI 已在 `ubuntu-latest` 和 `windows-latest` 上通过上述配置、构建、原生 C/C++ 测试、跨进程与恢复测试、MSTest、Python 测试、示例检查和基准。Windows 10 本机另外通过：
 
 - 核心行为测试。
+- 独立 C++17 测试，验证功能库与核心双向读写及覆盖判定。
 - Python 原有 15 个接口测试，包括并发和覆盖。
 - 两个独立原生进程的双向读写。
 - C 与 Python、C 与 C# 两个进程之间的双向读写。
