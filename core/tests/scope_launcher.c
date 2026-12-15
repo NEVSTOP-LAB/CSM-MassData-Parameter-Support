@@ -6,21 +6,34 @@
 #if defined(_WIN32)
 #include <process.h>
 #include <sys/types.h>
+
+/* _spawnl joins arguments with spaces without quoting them. */
+static void quote(char *out, size_t cap, const char *s)
+{
+    snprintf(out, cap, "\"%s\"", s);
+}
+
 int main(int argc, char **argv)
 {
     intptr_t first;
     intptr_t second;
     int first_status = 0;
     int second_status = 0;
+    char worker_a[1024];
+    char worker_b[1024];
+    char directory[1024];
     if (argc != 5) {
         fprintf(stderr, "usage: %s <worker-a> <worker-b> <dir> <size>\n", argv[0]);
         return 2;
     }
-    first = _spawnl(_P_NOWAIT, argv[1], argv[1], "a", argv[3], argv[4], NULL);
+    quote(worker_a, sizeof(worker_a), argv[1]);
+    quote(worker_b, sizeof(worker_b), argv[2]);
+    quote(directory, sizeof(directory), argv[3]);
+    first = _spawnl(_P_NOWAIT, argv[1], worker_a, "a", directory, argv[4], NULL);
     if (first < 0) {
         return 3;
     }
-    second = _spawnl(_P_NOWAIT, argv[2], argv[2], "b", argv[3], argv[4], NULL);
+    second = _spawnl(_P_NOWAIT, argv[2], worker_b, "b", directory, argv[4], NULL);
     if (second < 0) {
         return 4;
     }
