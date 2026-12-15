@@ -32,7 +32,7 @@ dotnet build core/tests/csharp/CsmMassDataCheck.csproj
 dotnet core/tests/csharp/bin/Debug/net8.0/CsmMassDataCheck.dll
 ```
 
-原 MSTest 测试保留在 `_test/vs`，需要可用的 NuGet 源还原 MSTest 包：
+MSTest 测试位于 `_test/vs`，使用标准 MSTest 包，需要从 NuGet 还原：
 
 ```bash
 dotnet test _test/csharp/_test/vs/CsmMassData.Tests.sln

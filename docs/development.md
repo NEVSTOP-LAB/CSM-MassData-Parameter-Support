@@ -4,8 +4,7 @@
 
 - `core/`：共享核心、C 接口和原生/跨语言测试。
 - `_test/python/`：调用核心的 Python 绑定及原有测试。
-- `_test/csharp/`：调用核心的 C# 绑定及原有 MSTest 测试。
-- `_test/c/`：原有独立 C 接口实现，保留作比较和参考字符串格式参考。
+- `_test/csharp/`：调用核心的 C# 绑定及 MSTest 测试。
 - `examples/`：原生功能库、C# 功能程序集和 Python 模块示例，用法见 [examples.md](examples.md)。
 - `core/tests/csharp/`：不依赖 NuGet 的 C# 检查和基准程序。
 

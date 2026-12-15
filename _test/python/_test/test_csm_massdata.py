@@ -41,7 +41,7 @@ from csm_massdata import (  # noqa: E402  (path manipulation must come first)
 
 
 class CsmMassDataTests(unittest.TestCase):
-    """与 ``c/_test/vs/test_main.c`` 中的测试一一对应。"""
+    """覆盖共享核心 Python 绑定的公开接口。"""
 
     def setUp(self) -> None:
         # 每个用例都从一个干净的较小缓冲区开始，避免相互影响。
