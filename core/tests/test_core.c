@@ -1,3 +1,4 @@
+#include "posix_feature.h"
 #include "csm_massdata.h"
 
 #include <stdint.h>

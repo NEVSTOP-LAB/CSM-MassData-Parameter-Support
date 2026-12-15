@@ -47,9 +47,7 @@ jobs:
 
       - name: Configure core (Windows)
         if: runner.os == 'Windows'
-        run: |
-          cmake -S core -B build/core -G "Visual Studio 17 2022" -A x64 \
-            -DBUILD_TESTING=ON -DCSM_BUILD_FEATURE_EXAMPLE=ON
+        run: cmake -S core -B build/core -A x64 -DBUILD_TESTING=ON -DCSM_BUILD_FEATURE_EXAMPLE=ON
 
       - name: Build core
         run: cmake --build build/core --config Release --parallel
