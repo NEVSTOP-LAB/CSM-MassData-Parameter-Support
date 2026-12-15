@@ -21,6 +21,8 @@ from typing import Optional, Tuple, Union
 
 CSM_MASSDATA_DEFAULT_CACHE_SIZE: int = 50 * 1024 * 1024
 _MAX_CACHE_SIZE: int = 1024 * 1024 * 1024
+# 超过该大小时先确认参数有效再分配，避免失效参数触发大块分配。
+_DIRECT_READ_LIMIT: int = 1024 * 1024
 CSM_MASSDATA_MAX_ARGUMENT_LEN: int = 256
 CSM_MASSDATA_MAX_DATATYPE_LEN: int = 128
 
@@ -289,6 +291,11 @@ def CSM_ConvertArgumentToMassData(argument: str) -> Tuple[CsmMassDataStatus, byt
         return CsmMassDataStatus.ERR_PARSE, b""
     if required > _MAX_CACHE_SIZE:
         return CsmMassDataStatus.ERR_CACHE_TOO_SMALL, b""
+    if required > _DIRECT_READ_LIMIT:
+        resolved = ctypes.c_size_t()
+        result = _lib.CSM_MassDataResolveArgument(encoded, ctypes.byref(resolved))
+        if result != 0:
+            return _status(result), b""
 
     for _ in range(2):
         try:

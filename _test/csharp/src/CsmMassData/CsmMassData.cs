@@ -80,6 +80,8 @@ public static class CsmMassData
     private const string LibraryName = "csm_massdata";
     private const int AbiVersion = 1;
     private const ulong MaxCacheSize = 1024UL * 1024UL * 1024UL;
+    // 超过该大小时先确认参数有效再分配，避免失效参数触发大块分配。
+    private const ulong DirectReadLimit = 1024UL * 1024UL;
     private static readonly object AbiVersionLock = new();
     private static int abiVersionValidated;
 
@@ -170,6 +172,11 @@ public static class CsmMassData
         out nuint dataSize);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern unsafe int CSM_MassDataResolveArgument(
+        byte* argument,
+        out nuint dataSize);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern unsafe int CSM_MassDataDataTypeString(
         byte* argument,
         byte* argumentDup,
@@ -251,6 +258,14 @@ public static class CsmMassData
             throw new CsmMassDataException(
                 CsmMassDataStatus.ParseError,
                 $"参数 Size 字段为 {parsedSize}，超出当前运行时支持的最大数组长度。");
+        }
+
+        if (parsedSize > DirectReadLimit)
+        {
+            fixed (byte* textPtr = text)
+            {
+                ThrowIfError(CSM_MassDataResolveArgument(textPtr, out _));
+            }
         }
 
         byte[] result = new byte[(int)parsedSize];

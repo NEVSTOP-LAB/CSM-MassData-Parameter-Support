@@ -284,6 +284,33 @@ class CsmMassDataTests(unittest.TestCase):
         self.assertEqual(status, CsmMassDataStatus.OK)
         self.assertEqual(restored, b"fedcba")
 
+    # 测试：失效参数的大 Size 不触发按 Size 的预分配
+    def test_stale_large_argument_does_not_allocate(self) -> None:
+        import tracemalloc
+
+        stale = "<MassData>Start:0;Size:268435456"
+        tracemalloc.start()
+        try:
+            status, data = CSM_ConvertArgumentToMassData(stale)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertEqual(status, CsmMassDataStatus.ERR_OVERWRITTEN)
+        self.assertEqual(data, b"")
+        self.assertLess(peak, 16 * 1024 * 1024)
+
+    # 测试：有效的大块数据仍可读取
+    def test_large_valid_argument_roundtrip(self) -> None:
+        self.assertEqual(
+            CSM_ConfigMassDataParameterCacheSize(8 * 1024 * 1024), CsmMassDataStatus.OK
+        )
+        payload = bytes(range(256)) * (4 * 1024 * 1024 // 256)
+        status, arg = CSM_ConvertMassDataToArgument(payload)
+        self.assertEqual(status, CsmMassDataStatus.OK)
+        status, restored = CSM_ConvertArgumentToMassData(arg)
+        self.assertEqual(status, CsmMassDataStatus.OK)
+        self.assertEqual(restored, payload)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -123,6 +123,21 @@ internal static class Program
             }
 
             Check(parseError, "parse error status");
+            long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            bool staleOverwritten = false;
+            try
+            {
+                CsmMassData.ConvertArgumentToMassData("<MassData>Start:0;Size:268435456");
+            }
+            catch (CsmMassDataException ex)
+            {
+                staleOverwritten = ex.Status == CsmMassDataStatus.Overwritten;
+            }
+
+            long staleAllocation = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+            Check(staleOverwritten, "stale large argument status");
+            Check(staleAllocation < 16 * 1024 * 1024,
+                $"stale large argument allocated {staleAllocation} bytes");
             CsmMassData.MassDataParameterStatus(out _, out _, out int capacity);
             Check(capacity == 16, "capacity status");
             Console.WriteLine("csharp binding checks passed");
