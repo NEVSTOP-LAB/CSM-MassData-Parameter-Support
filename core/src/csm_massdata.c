@@ -2430,8 +2430,8 @@ csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
     csm_massdata_status_t st;
     access_guard_t guard;
     control_map_t ctrl;
-    data_map_t data_map;
-    csm_header_t h;
+    data_map_t data_map = {0};
+    csm_header_t h = {0};
     csm_massdata_status_t map_status = CSM_MASSDATA_OK;
     int recovered_exclusive = 0;
 
