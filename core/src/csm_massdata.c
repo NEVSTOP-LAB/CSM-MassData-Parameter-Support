@@ -1062,6 +1062,8 @@ static int os_remove_data_files(const char *dir)
     if (d == NULL) {
         return 0;
     }
+    /* The duplicate shares the directory offset left by earlier scans. */
+    rewinddir(d);
     while ((ent = readdir(d)) != NULL) {
         size_t len = strlen(ent->d_name);
         if (len == 25u && strncmp(ent->d_name, "data-", 5u) == 0 &&
@@ -1123,6 +1125,7 @@ static void os_cleanup_stale_arenas(const char *base, const char *current_leaf)
         close(base_fd);
         return;
     }
+    rewinddir(base_dir);
     while ((entry = readdir(base_dir)) != NULL) {
         int dir_fd;
         int init_fd;
@@ -1165,6 +1168,7 @@ static void os_cleanup_stale_arenas(const char *base, const char *current_leaf)
         }
         arena_dir = fdopendir(dup(dir_fd));
         if (arena_dir != NULL) {
+            rewinddir(arena_dir);
             while ((file = readdir(arena_dir)) != NULL) {
                 if (os_arena_file_name(file->d_name)) {
                     unlinkat(dir_fd, file->d_name, 0);
@@ -1846,7 +1850,12 @@ static void fork_parent(void)
 /* The child shares the parent's open file descriptions; it must reattach with its own. */
 static void fork_child(void)
 {
-    fork_parent();
+    /* glibc ties a write-locked rwlock to the parent's thread id, so the child reinitializes. */
+    pthread_mutex_init(&g_attach_guard, NULL);
+    pthread_rwlock_init(&g_local_lock, NULL);
+    pthread_mutex_init(&g_access_guard, NULL);
+    pthread_mutex_init(&g_cache_guard, NULL);
+    pthread_mutex_init(&g_status_guard, NULL);
     if (atomic_load_u32(&g_ctx.attached) != 0u) {
         release_process_resources();
         os_close_file(&g_ctx.life);
