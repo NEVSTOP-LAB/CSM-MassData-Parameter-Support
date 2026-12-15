@@ -91,17 +91,28 @@ python core\tests\test_examples.py --library build\win64\csm_massdata.dll `
   --csharp-demo examples\csharp\CsmFeature.Demo\bin\Debug\net8.0\CsmFeature.Demo.dll
 ```
 
-C# 绑定需要 .NET 8 SDK。检查程序不依赖 NuGet，原 MSTest 测试依赖 MSTest 包还原：
+C# 绑定需要 .NET 8 SDK。MSTest 测试项目使用 `Microsoft.NET.Test.Sdk`、`MSTest.TestAdapter` 和 `MSTest.TestFramework` 三个标准包，需要从 NuGet 还原。检查程序不依赖包：
 
 ```powershell
 dotnet build core\tests\csharp\CsmMassDataCheck.csproj
 dotnet core\tests\csharp\bin\Debug\net8.0\CsmMassDataCheck.dll
-dotnet test _test\csharp\_test\vs\CsmMassData.Tests.sln
+dotnet test _test\csharp\_test\vs\CsmMassData.Tests.sln -c Release
 ```
+
+## CI
+
+`.github/workflows/core-ci.yml` 在 `ubuntu-latest` 和 `windows-latest` 上使用托管运行器执行：
+
+- CMake 配置和 Release 构建。
+- CTest，包括原生行为、跨进程、强制终止恢复、实例范围和 Python/原生互操作。
+- 标准 MSTest、Python 绑定测试和示例跨语言检查。
+- C、Python、C# 基准，结果作为 workflow artifact 上传。
+
+本机没有可用的 NuGet 包源，MSTest 和 CI 中的完整构建通过该 workflow 验证。托管运行器的基准结果只用于报告和回归观察，不作固定性能阈值。
 
 ## 当前验证状态
 
-在 Windows 10 上已经执行并通过：
+GitHub Actions 的 Core CI 已在 `ubuntu-latest` 和 `windows-latest` 上通过上述配置、构建、CTest、MSTest、Python 测试、示例检查和基准。Windows 10 本机另外通过：
 
 - 核心行为测试。
 - Python 原有 15 个接口测试，包括并发和覆盖。
@@ -112,13 +123,11 @@ dotnet test _test\csharp\_test\vs\CsmMassData.Tests.sln
 - 原生功能库与 Python 的双向读写；C# 与 Python 在写进程存活时的双向读写。
 - 32 位 Windows 核心的行为测试，以及 32 位与 64 位进程之间的双向读写。
 - 无显式区域名时，同一 LabVIEW 测试父进程下的子进程共享区域；混合 32/64 位也通过。
-- Windows 与 Linux x86_64 共享库的编译。
 
 不在本次范围或尚未验证：
 
 - FGV 和公开 VI 的替换由项目维护者完成，替换约束见 [labview.md](labview.md)。
 - Python Node 与 LabVIEW .NET 节点的实际加载未执行，只验证了对应的 Python 和 .NET 8 示例及跨进程共享。
-- CMake 配置和 CTest 入口未在本机执行，实际构建使用上面的 Zig 命令。
-- MSTest 测试因 MSTest 包无法还原而没有执行，C# 检查程序覆盖了公开接口的基本路径。
-- Linux 共享库没有在 Linux 上运行，Linux RT 目标没有验证。
+- 32 位 LabVIEW、32 位 Python 和 32 位 .NET 运行时未实际运行。
+- Linux RT 目标没有运行验证；Linux 桌面通过 `ubuntu-latest` 运行验证。
 - 跨进程并发争用和尾延迟尚未测量，见 [performance.md](performance.md)。

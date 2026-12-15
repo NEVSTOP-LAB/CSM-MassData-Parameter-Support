@@ -75,4 +75,6 @@ python core/tests/bench_python.py --library build/win64/csm_massdata.dll
 dotnet core/tests/csharp/bin/Debug/net8.0/CsmMassDataCheck.dll bench
 ```
 
+GitHub Actions 的 `Core CI` 也会在 `ubuntu-latest` 和 `windows-latest` 上运行 C、Python、C# 基准，并把 CSV 作为 workflow artifact 上传。托管运行器每次实例不同，这些结果只作报告和回归观察，不作为固定性能门槛。
+
 完整构建和测试命令见 [development.md](development.md)。
