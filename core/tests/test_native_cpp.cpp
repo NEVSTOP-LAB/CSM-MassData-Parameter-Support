@@ -1,6 +1,7 @@
 #include "posix_feature.h"
 #include "csm_feature.h"
 
+#include <stdlib.h>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
