@@ -9,7 +9,7 @@
 - Python 3.8 或更新版本。
 - 与 Python 位数匹配的 `csm_massdata` 核心库。
 - `CSM_MASSDATA_LIBRARY` 指向核心库；未设置时依次尝试仓库 `build/win64`、`build/linux64`、`build/bin` 和模块目录，最后交给系统库搜索。
-- `CSM_MASSDATA_ARENA` 指定区域名；未设置时使用 `default`。首次调用核心后不能更改。
+- `CSM_MASSDATA_ARENA` 可选，用来指定共享区域；未设置时按当前 LabVIEW 实例或当前进程隔离。首次调用核心后不能更改。
 
 ## 使用
 

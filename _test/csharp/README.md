@@ -9,7 +9,7 @@
 - .NET 8 SDK 或兼容的 .NET 8 运行时。
 - 与进程位数匹配的 `csm_massdata` 核心库。
 - 核心库放在程序集旁、系统库搜索路径中，或用 `CSM_MASSDATA_LIBRARY` 指定。
-- `CSM_MASSDATA_ARENA` 指定区域名；未设置时使用 `default`。首次调用核心后不能更改。
+- `CSM_MASSDATA_ARENA` 可选，用来指定共享区域；未设置时按当前 LabVIEW 实例或当前进程隔离。首次调用核心后不能更改。
 
 ## 使用
 
