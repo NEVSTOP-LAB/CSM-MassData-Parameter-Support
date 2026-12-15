@@ -127,6 +127,14 @@ python core\tests\test_examples.py --library build\win64\csm_massdata.dll `
   --csharp-demo "example\5. multi-language\csharp\CsmFeature.Demo\bin\Debug\net8.0\CsmFeature.Demo.dll"
 ```
 
+跨进程并发争用与尾延迟基准需要先构建 `bench_contention_worker`（`BUILD_TESTING=ON` 时会自动构建）：
+
+```bash
+python core/tests/bench_contention.py --worker build/core/bin/bench_contention_worker --output-dir benchmark-results
+```
+
+默认运行 64 B、4 KiB、64 KiB 三个载荷用例，输出 `contention_summary.csv` 与 `contention_raw.csv.gz`；加 `--smoke` 可运行短用例验证测试框架。
+
 C# 绑定需要 .NET 8 SDK。MSTest 测试项目使用 `Microsoft.NET.Test.Sdk`、`MSTest.TestAdapter` 和 `MSTest.TestFramework` 三个标准包，需要从 NuGet 还原。检查程序不依赖包：
 
 ```powershell
@@ -144,6 +152,7 @@ dotnet test core\tests\csharp\mstest\CsmMassData.Tests.sln -c Release
 - 跨进程和恢复测试步骤（CTest 标签 `integration`）：进程通信、强制终止恢复、实例范围、混合位数、区域生命周期与锁。
 - 标准 MSTest、Python 绑定测试和示例跨语言检查。
 - C、Python、C# 基准，结果作为 workflow artifact 上传。
+- Linux runner 上的跨进程并发争用与尾延迟基准，结果作为 workflow artifact 上传。
 - Linux ThreadSanitizer 构建和原生并发测试。
 - POSIX 目录权限与符号链接拒绝测试。
 - Linux ARM64 job 覆盖 ARM64 Linux 用户态构建、原生/跨进程测试、Python/.NET 绑定和示例。
@@ -178,6 +187,8 @@ GitHub Actions 的 Core CI 已在 `ubuntu-latest`、`ubuntu-24.04-arm` 和 `wind
 
 区域生命周期与锁的回归用例（含 `fork()` 子进程重新附加、子进程退出后父进程区域仍可被新参与者读取）也在 Core CI 的 Linux x64 与 Linux ARM64 job 中通过。
 
+跨进程并发争用与尾延迟基准（4 写进程 + 4 读进程、64 B / 4 KiB / 64 KiB 载荷）在 Core CI 的 Linux x64 与 Linux ARM64 job 中通过，所有调用无错误、读校验通过，分位数见 [performance.md](performance.md)。
+
 不在本次范围或尚未验证：
 
 - FGV 和公开 VI 的替换由项目维护者完成，替换约束见 [labview.md](labview.md)。
@@ -185,5 +196,4 @@ GitHub Actions 的 Core CI 已在 `ubuntu-latest`、`ubuntu-24.04-arm` 和 `wind
 - 32 位 LabVIEW、32 位 Python 和 32 位 .NET 运行时未实际运行。
 - Windows 删除退出前解除映射的差异只在不支持 POSIX 删除语义的文件系统（如旧版 Windows、SMB 共享）上可见，本机未复现。
 - 提权 LabVIEW 启动非提权子进程时的父进程识别未实际运行。
-- Linux RT 目标没有运行验证；`ubuntu-24.04-arm` 只覆盖 ARM64 Linux 用户态，不代表树莓派硬件、NI Linux RT、专有驱动或实时调度行为。
-- 跨进程并发争用和尾延迟尚未测量，见 [performance.md](performance.md)。
+- Linux RT 目标没有运行验证，见 [#50](https://github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/issues/50)；`ubuntu-24.04-arm` 只覆盖 ARM64 Linux 用户态，不代表树莓派硬件、NI Linux RT、专有驱动或实时调度行为。
