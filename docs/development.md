@@ -18,7 +18,15 @@ cmake --build build/cmake
 ctest --test-dir build/cmake --output-on-failure
 ```
 
-当前 Windows 验证使用 Zig 0.14.1 直接调用 C 编译器，未在本机执行 CMake 配置步骤：
+安装核心运行库和链接库到 `addons/MassData-Parameter/lib/<平台><位数>/`：
+
+```powershell
+cmake --install build/cmake --config Release --prefix addons/MassData-Parameter/lib
+```
+
+目录名为 `win32`、`win64`、`linux32` 或 `linux64`，由构建目标决定。已有构建目录可能缓存旧的安装前缀，因此命令显式指定目标目录。每种平台和位数需使用对应的构建目录和工具链。
+
+Windows 也可使用 Zig 0.14.1 直接调用 C 编译器：
 
 ```powershell
 zig cc -target x86_64-windows-gnu -std=c11 -O2 -DCSM_MASSDATA_BUILD `
