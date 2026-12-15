@@ -1,0 +1,109 @@
+name: Core CI
+
+on:
+  push:
+    paths:
+      - 'core/**'
+      - 'examples/**'
+      - '_test/**'
+      - '.github/workflows/core-ci.yml'
+  pull_request:
+    paths:
+      - 'core/**'
+      - 'examples/**'
+      - '_test/**'
+      - '.github/workflows/core-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Configure core (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S core -B build/core -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON -DCSM_BUILD_FEATURE_EXAMPLE=ON
+
+      - name: Configure core (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          cmake -S core -B build/core -G "Visual Studio 17 2022" -A x64 \
+            -DBUILD_TESTING=ON -DCSM_BUILD_FEATURE_EXAMPLE=ON
+
+      - name: Build core
+        run: cmake --build build/core --config Release --parallel
+
+      - name: CTest (Linux)
+        if: runner.os == 'Linux'
+        run: ctest --test-dir build/core --output-on-failure
+
+      - name: CTest (Windows)
+        if: runner.os == 'Windows'
+        run: ctest --test-dir build/core -C Release --output-on-failure
+
+      - name: Locate build outputs (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          echo "CSM_MASSDATA_LIBRARY=$(find -L build/core -name libcsm_massdata.so -type f | head -n 1)" >> "$GITHUB_ENV"
+          echo "CSM_FEATURE_LIBRARY=$(find build/core -name libcsm_feature.so -type f | head -n 1)" >> "$GITHUB_ENV"
+          echo "CSM_BENCH_CORE=$(find build/core -name bench_core -type f | head -n 1)" >> "$GITHUB_ENV"
+
+      - name: Locate build outputs (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $library = (Get-ChildItem build/core -Recurse -Filter csm_massdata.dll | Select-Object -First 1).FullName
+          $feature = (Get-ChildItem build/core -Recurse -Filter csm_feature.dll | Select-Object -First 1).FullName
+          $bench = (Get-ChildItem build/core -Recurse -Filter bench_core.exe | Select-Object -First 1).FullName
+          "CSM_MASSDATA_LIBRARY=$library" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CSM_FEATURE_LIBRARY=$feature" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CSM_BENCH_CORE=$bench" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Python binding tests
+        run: python _test/python/_test/test_csm_massdata.py
+
+      - name: .NET build
+        run: |
+          dotnet build examples/csharp/CsmFeature.Demo/CsmFeature.Demo.csproj -c Release --nologo
+          dotnet build core/tests/csharp/CsmMassDataCheck.csproj -c Release --nologo
+
+      - name: .NET tests
+        run: dotnet test _test/csharp/_test/vs/CsmMassData.Tests.sln -c Release --nologo
+
+      - name: Example cross-language checks
+        run: |
+          python core/tests/test_examples.py \
+            --csharp-demo examples/csharp/CsmFeature.Demo/bin/Release/net8.0/CsmFeature.Demo.dll
+
+      - name: Benchmarks
+        run: |
+          python core/tests/run_benchmarks.py \
+            --csharp-check core/tests/csharp/bin/Release/net8.0/CsmMassDataCheck.dll \
+            --output-dir benchmark-results
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results-${{ matrix.os }}
+          path: benchmark-results
+          if-no-files-found: error

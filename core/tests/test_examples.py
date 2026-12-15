@@ -19,10 +19,12 @@ def wait_for(path: pathlib.Path, timeout: float) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--library", required=True)
-    parser.add_argument("--native", required=True)
-    parser.add_argument("--csharp-demo", required=True)
+    parser.add_argument("--library", default=os.environ.get("CSM_MASSDATA_LIBRARY"))
+    parser.add_argument("--native", default=os.environ.get("CSM_FEATURE_LIBRARY"))
+    parser.add_argument("--csharp-demo", default=os.environ.get("CSM_CSHARP_DEMO"))
     args = parser.parse_args()
+    if not args.library or not args.native or not args.csharp_demo:
+        parser.error("provide --library, --native and --csharp-demo")
     root = pathlib.Path(__file__).resolve().parents[2]
     library = str(pathlib.Path(args.library).resolve())
     native = str(pathlib.Path(args.native).resolve())

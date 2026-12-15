@@ -22,13 +22,31 @@ set_target_properties(csm_massdata PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
   ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
+option(CSM_BUILD_FEATURE_EXAMPLE "Build the native feature example library" OFF)
+if(CSM_BUILD_FEATURE_EXAMPLE)
+  add_library(csm_feature SHARED "${CMAKE_CURRENT_SOURCE_DIR}/../examples/native/csm_feature.c")
+  target_include_directories(csm_feature PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../examples/native")
+  target_compile_definitions(csm_feature PRIVATE CSM_FEATURE_BUILD)
+  target_link_libraries(csm_feature PRIVATE csm_massdata)
+  set_target_properties(csm_feature PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+  if(NOT WIN32)
+    set_target_properties(csm_feature PROPERTIES
+      BUILD_RPATH "$ORIGIN"
+      INSTALL_RPATH "$ORIGIN")
+  endif()
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
   add_executable(test_core tests/test_core.c)
   target_link_libraries(test_core PRIVATE csm_massdata)
   set_target_properties(test_core PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-  add_test(NAME core_behavior COMMAND test_core)
+  add_test(NAME core_behavior COMMAND "$<TARGET_FILE:test_core>")
 
   add_executable(bench_core tests/bench_core.c)
   target_link_libraries(bench_core PRIVATE csm_massdata)
