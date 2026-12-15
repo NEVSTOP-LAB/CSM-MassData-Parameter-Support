@@ -6,6 +6,8 @@
 | --- | --- |
 | [architecture.md](architecture.md) | 共享区域、参数失效、并发和进程终止后的恢复规则 |
 | [c-abi.md](c-abi.md) | C 接口、状态码、区域、所有权和线程安全约定 |
+| [csharp-binding.md](csharp-binding.md) | C# 绑定的使用与测试 |
+| [python-binding.md](python-binding.md) | Python 绑定的使用与测试 |
 | [examples.md](examples.md) | 原生功能库、C# 程序集和 Python 模块的调用示例 |
 | [development.md](development.md) | 构建、测试命令和当前验证状态 |
 | [performance.md](performance.md) | 已测载荷、语言路径、结果和环境条件 |

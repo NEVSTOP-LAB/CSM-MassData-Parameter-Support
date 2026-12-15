@@ -109,8 +109,8 @@ typedef struct csm_context_s {
 
 static csm_context_t g_ctx;
 
-static void os_cleanup_stale_arenas(const char *base, const char *current_leaf);
-static int os_remove_arena_directory(const char *path);
+static void csm_internal_os_cleanup_stale_arenas(const char *base, const char *current_leaf);
+static int csm_internal_os_remove_arena_directory(const char *path);
 
 typedef struct ctrl_cache_s {
     void *view;
@@ -128,8 +128,8 @@ typedef struct data_cache_s {
 
 static ctrl_cache_t g_ctrl_cache;
 static data_cache_t g_data_cache;
-static void evict_data_cache(void);
-static int data_cache_is_current(const csm_header_t *h);
+static void csm_internal_evict_data_cache(void);
+static int csm_internal_data_cache_is_current(const csm_header_t *h);
 
 #if defined(_WIN32)
 static SRWLOCK g_attach_guard = SRWLOCK_INIT;
@@ -152,7 +152,7 @@ static uint32_t g_access_readers;
 static int g_access_file_open;
 static int g_access_draining;
 
-static void cache_guard_lock(void)
+static void csm_internal_cache_guard_lock(void)
 {
 #if defined(_WIN32)
     AcquireSRWLockExclusive(&g_cache_guard);
@@ -161,7 +161,7 @@ static void cache_guard_lock(void)
 #endif
 }
 
-static void cache_guard_unlock(void)
+static void csm_internal_cache_guard_unlock(void)
 {
 #if defined(_WIN32)
     ReleaseSRWLockExclusive(&g_cache_guard);
@@ -170,7 +170,7 @@ static void cache_guard_unlock(void)
 #endif
 }
 
-static void local_read_lock(void)
+static void csm_internal_local_read_lock(void)
 {
 #if defined(_WIN32)
     AcquireSRWLockShared(&g_local_lock);
@@ -179,7 +179,7 @@ static void local_read_lock(void)
 #endif
 }
 
-static void local_read_unlock(void)
+static void csm_internal_local_read_unlock(void)
 {
 #if defined(_WIN32)
     ReleaseSRWLockShared(&g_local_lock);
@@ -188,7 +188,7 @@ static void local_read_unlock(void)
 #endif
 }
 
-static void local_write_lock(void)
+static void csm_internal_local_write_lock(void)
 {
 #if defined(_WIN32)
     AcquireSRWLockExclusive(&g_local_lock);
@@ -197,7 +197,7 @@ static void local_write_lock(void)
 #endif
 }
 
-static void local_write_unlock(void)
+static void csm_internal_local_write_unlock(void)
 {
 #if defined(_WIN32)
     ReleaseSRWLockExclusive(&g_local_lock);
@@ -206,7 +206,7 @@ static void local_write_unlock(void)
 #endif
 }
 
-static void attach_guard_lock(void)
+static void csm_internal_attach_guard_lock(void)
 {
 #if defined(_WIN32)
     AcquireSRWLockExclusive(&g_attach_guard);
@@ -215,7 +215,7 @@ static void attach_guard_lock(void)
 #endif
 }
 
-static void attach_guard_unlock(void)
+static void csm_internal_attach_guard_unlock(void)
 {
 #if defined(_WIN32)
     ReleaseSRWLockExclusive(&g_attach_guard);
@@ -224,7 +224,7 @@ static void attach_guard_unlock(void)
 #endif
 }
 
-static void status_guard_lock(void)
+static void csm_internal_status_guard_lock(void)
 {
 #if defined(_WIN32)
     AcquireSRWLockExclusive(&g_status_guard);
@@ -233,7 +233,7 @@ static void status_guard_lock(void)
 #endif
 }
 
-static void status_guard_unlock(void)
+static void csm_internal_status_guard_unlock(void)
 {
 #if defined(_WIN32)
     ReleaseSRWLockExclusive(&g_status_guard);
@@ -242,7 +242,7 @@ static void status_guard_unlock(void)
 #endif
 }
 
-static void access_guard_lock(void)
+static void csm_internal_access_guard_lock(void)
 {
 #if defined(_WIN32)
     AcquireSRWLockExclusive(&g_access_guard);
@@ -251,7 +251,7 @@ static void access_guard_lock(void)
 #endif
 }
 
-static void access_guard_unlock(void)
+static void csm_internal_access_guard_unlock(void)
 {
 #if defined(_WIN32)
     ReleaseSRWLockExclusive(&g_access_guard);
@@ -260,25 +260,25 @@ static void access_guard_unlock(void)
 #endif
 }
 
-static void record_read_local(uint64_t start, uint64_t size)
+static void csm_internal_record_read_local(uint64_t start, uint64_t size)
 {
-    status_guard_lock();
+    csm_internal_status_guard_lock();
     g_ctx.last_read_start = start;
     g_ctx.last_read_size = size;
-    status_guard_unlock();
+    csm_internal_status_guard_unlock();
 }
 
-static void copy_read_status(csm_massdata_operation_t *operation)
+static void csm_internal_copy_read_status(csm_massdata_operation_t *operation)
 {
     if (operation != NULL) {
-        status_guard_lock();
+        csm_internal_status_guard_lock();
         operation->start = g_ctx.last_read_start;
         operation->size = g_ctx.last_read_size;
-        status_guard_unlock();
+        csm_internal_status_guard_unlock();
     }
 }
 
-static int ascii_equal_ci(const char *a, const char *b)
+static int csm_internal_ascii_equal_ci(const char *a, const char *b)
 {
     while (*a != '\0' && *b != '\0') {
         char ca = *a++;
@@ -296,7 +296,7 @@ static int ascii_equal_ci(const char *a, const char *b)
     return *a == '\0' && *b == '\0';
 }
 
-static int process_name_is_labview(const char *name)
+static int csm_internal_process_name_is_labview(const char *name)
 {
     const char *base;
     size_t len;
@@ -311,25 +311,25 @@ static int process_name_is_labview(const char *name)
         name++;
     }
     len = strlen(base);
-    if (len > 4u && ascii_equal_ci(base + len - 4u, ".exe")) {
+    if (len > 4u && csm_internal_ascii_equal_ci(base + len - 4u, ".exe")) {
         len -= 4u;
     }
     if (len == 7u) {
         char trial[8];
         memcpy(trial, base, 7u);
         trial[7] = '\0';
-        return ascii_equal_ci(trial, "labview");
+        return csm_internal_ascii_equal_ci(trial, "labview");
     }
     if (len == 9u) {
         char trial[10];
         memcpy(trial, base, 9u);
         trial[9] = '\0';
-        return ascii_equal_ci(trial, "labview64");
+        return csm_internal_ascii_equal_ci(trial, "labview64");
     }
     return 0;
 }
 
-static int arena_leaf_valid(const char *name)
+static int csm_internal_arena_leaf_valid(const char *name)
 {
     size_t i;
     if (name == NULL || strlen(name) != 16u) {
@@ -344,7 +344,7 @@ static int arena_leaf_valid(const char *name)
     return 1;
 }
 
-static void memory_barrier(void)
+static void csm_internal_memory_barrier(void)
 {
 #if defined(_WIN32)
     MemoryBarrier();
@@ -353,7 +353,7 @@ static void memory_barrier(void)
 #endif
 }
 
-static uint32_t atomic_load_u32(const void *addr)
+static uint32_t csm_internal_atomic_load_u32(const void *addr)
 {
 #if defined(_WIN32)
     return (uint32_t)InterlockedCompareExchange((volatile LONG *)addr, 0, 0);
@@ -362,7 +362,7 @@ static uint32_t atomic_load_u32(const void *addr)
 #endif
 }
 
-static void atomic_store_u32(void *addr, uint32_t value)
+static void csm_internal_atomic_store_u32(void *addr, uint32_t value)
 {
 #if defined(_WIN32)
     InterlockedExchange((volatile LONG *)addr, (LONG)value);
@@ -376,44 +376,44 @@ static void atomic_store_u32(void *addr, uint32_t value)
 /* ------------------------------------------------------------------------- */
 
 #if defined(_WIN32)
-static int utf8_to_wide(const char *s, wchar_t *out, int cap)
+static int csm_internal_utf8_to_wide(const char *s, wchar_t *out, int cap)
 {
     int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, out, cap);
     return n > 0;
 }
 
-static int wide_to_utf8(const wchar_t *s, char *out, int cap)
+static int csm_internal_wide_to_utf8(const wchar_t *s, char *out, int cap)
 {
     int n = WideCharToMultiByte(CP_UTF8, 0, s, -1, out, cap, NULL, NULL);
     return n > 0;
 }
 
 /* Returns 1 when set and non-empty, 0 when unset or empty, -1 when set but unusable. */
-static int os_getenv(const char *name, char *out, size_t cap)
+static int csm_internal_os_getenv(const char *name, char *out, size_t cap)
 {
     wchar_t wname[128];
     wchar_t wvalue[1024];
     DWORD n;
-    if (!utf8_to_wide(name, wname, (int)(sizeof(wname) / sizeof(wname[0])))) {
+    if (!csm_internal_utf8_to_wide(name, wname, (int)(sizeof(wname) / sizeof(wname[0])))) {
         return -1;
     }
     n = GetEnvironmentVariableW(wname, wvalue, (DWORD)(sizeof(wvalue) / sizeof(wvalue[0])));
     if (n == 0) {
         return 0;
     }
-    if (n >= sizeof(wvalue) / sizeof(wvalue[0]) || !wide_to_utf8(wvalue, out, (int)cap)) {
+    if (n >= sizeof(wvalue) / sizeof(wvalue[0]) || !csm_internal_wide_to_utf8(wvalue, out, (int)cap)) {
         return -1;
     }
     return 1;
 }
 
-static int os_ensure_dir_tree(const char *path)
+static int csm_internal_os_ensure_dir_tree(const char *path)
 {
     wchar_t wpath[1024];
     size_t i;
     size_t len;
     size_t start;
-    if (!utf8_to_wide(path, wpath, (int)(sizeof(wpath) / sizeof(wpath[0])))) {
+    if (!csm_internal_utf8_to_wide(path, wpath, (int)(sizeof(wpath) / sizeof(wpath[0])))) {
         return 0;
     }
     len = wcslen(wpath);
@@ -471,11 +471,11 @@ static int os_ensure_dir_tree(const char *path)
     return 1;
 }
 
-static int os_open_file(const char *path, int create, os_file_t *out)
+static int csm_internal_os_open_file(const char *path, int create, os_file_t *out)
 {
     wchar_t wpath[1024];
     DWORD disposition = create ? OPEN_ALWAYS : OPEN_EXISTING;
-    if (!utf8_to_wide(path, wpath, (int)(sizeof(wpath) / sizeof(wpath[0])))) {
+    if (!csm_internal_utf8_to_wide(path, wpath, (int)(sizeof(wpath) / sizeof(wpath[0])))) {
         return 0;
     }
     out->handle = CreateFileW(wpath, GENERIC_READ | GENERIC_WRITE,
@@ -484,7 +484,7 @@ static int os_open_file(const char *path, int create, os_file_t *out)
     return out->handle != INVALID_HANDLE_VALUE;
 }
 
-static void os_close_file(os_file_t *f)
+static void csm_internal_os_close_file(os_file_t *f)
 {
     if (!OS_FILE_INVALID(*f)) {
         CloseHandle(f->handle);
@@ -492,7 +492,7 @@ static void os_close_file(os_file_t *f)
     }
 }
 
-static int os_file_size(os_file_t f, uint64_t *size)
+static int csm_internal_os_file_size(os_file_t f, uint64_t *size)
 {
     LARGE_INTEGER n;
     if (!GetFileSizeEx(f.handle, &n) || n.QuadPart < 0) {
@@ -502,7 +502,7 @@ static int os_file_size(os_file_t f, uint64_t *size)
     return 1;
 }
 
-static int os_set_file_size(os_file_t f, uint64_t size)
+static int csm_internal_os_set_file_size(os_file_t f, uint64_t size)
 {
     LARGE_INTEGER n;
     n.QuadPart = (LONGLONG)size;
@@ -515,7 +515,7 @@ static int os_set_file_size(os_file_t f, uint64_t size)
     return SetEndOfFile(f.handle) != 0;
 }
 
-static int os_map_file(os_file_t f, uint64_t length, void **addr)
+static int csm_internal_os_map_file(os_file_t f, uint64_t length, void **addr)
 {
     HANDLE mapping;
     void *view;
@@ -535,7 +535,7 @@ static int os_map_file(os_file_t f, uint64_t length, void **addr)
     return 1;
 }
 
-static void os_unmap_file(void *addr, uint64_t length)
+static void csm_internal_os_unmap_file(void *addr, uint64_t length)
 {
     (void)length;
     if (addr != NULL) {
@@ -543,7 +543,7 @@ static void os_unmap_file(void *addr, uint64_t length)
     }
 }
 
-static csm_acquire_result_t os_lock_file(os_file_t f, int exclusive, int nonblock)
+static csm_acquire_result_t csm_internal_os_lock_file(os_file_t f, int exclusive, int nonblock)
 {
     OVERLAPPED ov;
     DWORD flags = (exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0) |
@@ -558,7 +558,7 @@ static csm_acquire_result_t os_lock_file(os_file_t f, int exclusive, int nonbloc
     return ACQ_IO;
 }
 
-static int os_unlock_file(os_file_t f)
+static int csm_internal_os_unlock_file(os_file_t f)
 {
     OVERLAPPED ov;
     memset(&ov, 0, sizeof(ov));
@@ -566,7 +566,7 @@ static int os_unlock_file(os_file_t f)
 }
 
 /* True when the locked handle still refers to the file currently linked at path. */
-static int os_lock_is_current(os_file_t f, const char *path)
+static int csm_internal_os_lock_is_current(os_file_t f, const char *path)
 {
     BY_HANDLE_FILE_INFORMATION held;
     BY_HANDLE_FILE_INFORMATION named;
@@ -575,39 +575,39 @@ static int os_lock_is_current(os_file_t f, const char *path)
     if (!GetFileInformationByHandle(f.handle, &held) || held.nNumberOfLinks == 0u) {
         return 0;
     }
-    if (!os_open_file(path, 0, &probe)) {
+    if (!csm_internal_os_open_file(path, 0, &probe)) {
         return 0;
     }
     same = GetFileInformationByHandle(probe.handle, &named) &&
            held.dwVolumeSerialNumber == named.dwVolumeSerialNumber &&
            held.nFileIndexHigh == named.nFileIndexHigh &&
            held.nFileIndexLow == named.nFileIndexLow;
-    os_close_file(&probe);
+    csm_internal_os_close_file(&probe);
     return same;
 }
 
-static int os_last_error_transient(void)
+static int csm_internal_os_last_error_transient(void)
 {
     DWORD error = GetLastError();
     return error == ERROR_ACCESS_DENIED || error == ERROR_DELETE_PENDING ||
            error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
 }
 
-static void os_sleep_ms(unsigned ms)
+static void csm_internal_os_sleep_ms(unsigned ms)
 {
     Sleep((DWORD)ms);
 }
 
-static int os_delete_file(const char *path)
+static int csm_internal_os_delete_file(const char *path)
 {
     wchar_t wpath[1024];
-    if (!utf8_to_wide(path, wpath, (int)(sizeof(wpath) / sizeof(wpath[0])))) {
+    if (!csm_internal_utf8_to_wide(path, wpath, (int)(sizeof(wpath) / sizeof(wpath[0])))) {
         return 0;
     }
     return DeleteFileW(wpath) != 0;
 }
 
-static int os_remove_data_files(const char *dir)
+static int csm_internal_os_remove_data_files(const char *dir)
 {
     wchar_t wpattern[1024];
     WIN32_FIND_DATAW data;
@@ -617,7 +617,7 @@ static int os_remove_data_files(const char *dir)
     if (snprintf(pattern, sizeof(pattern), "%s/data-*.bin", dir) >= (int)sizeof(pattern)) {
         return 0;
     }
-    if (!utf8_to_wide(pattern, wpattern, (int)(sizeof(wpattern) / sizeof(wpattern[0])))) {
+    if (!csm_internal_utf8_to_wide(pattern, wpattern, (int)(sizeof(wpattern) / sizeof(wpattern[0])))) {
         return 0;
     }
     h = FindFirstFileW(wpattern, &data);
@@ -626,32 +626,32 @@ static int os_remove_data_files(const char *dir)
     }
     do {
         char name[1024];
-        if (!wide_to_utf8(data.cFileName, name, (int)sizeof(name))) {
+        if (!csm_internal_wide_to_utf8(data.cFileName, name, (int)sizeof(name))) {
             continue;
         }
         if (snprintf(path, sizeof(path), "%s/%s", dir, name) < (int)sizeof(path)) {
-            os_delete_file(path);
+            csm_internal_os_delete_file(path);
         }
     } while (FindNextFileW(h, &data));
     FindClose(h);
     return 1;
 }
 
-static int os_remove_arena_directory(const char *path)
+static int csm_internal_os_remove_arena_directory(const char *path)
 {
     wchar_t wpath[1024];
-    return utf8_to_wide(path, wpath, (int)(sizeof(wpath) / sizeof(wpath[0]))) &&
+    return csm_internal_utf8_to_wide(path, wpath, (int)(sizeof(wpath) / sizeof(wpath[0]))) &&
            RemoveDirectoryW(wpath) != 0;
 }
 
-static void os_cleanup_stale_arenas(const char *base, const char *current_leaf)
+static void csm_internal_os_cleanup_stale_arenas(const char *base, const char *current_leaf)
 {
     wchar_t wpattern[1024];
     WIN32_FIND_DATAW entry;
     HANDLE search;
     char pattern[1900];
     if (snprintf(pattern, sizeof(pattern), "%s/*", base) >= (int)sizeof(pattern) ||
-        !utf8_to_wide(pattern, wpattern, (int)(sizeof(wpattern) / sizeof(wpattern[0])))) {
+        !csm_internal_utf8_to_wide(pattern, wpattern, (int)(sizeof(wpattern) / sizeof(wpattern[0])))) {
         return;
     }
     search = FindFirstFileW(wpattern, &entry);
@@ -671,8 +671,8 @@ static void os_cleanup_stale_arenas(const char *base, const char *current_leaf)
         int init_locked = 0;
         int life_locked = 0;
         if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0u ||
-            !wide_to_utf8(entry.cFileName, leaf, (int)sizeof(leaf)) ||
-            !arena_leaf_valid(leaf) || strcmp(leaf, current_leaf) == 0 ||
+            !csm_internal_wide_to_utf8(entry.cFileName, leaf, (int)sizeof(leaf)) ||
+            !csm_internal_arena_leaf_valid(leaf) || strcmp(leaf, current_leaf) == 0 ||
             snprintf(directory, sizeof(directory), "%s/%s", base, leaf) >=
                 (int)sizeof(directory) ||
             snprintf(init_path, sizeof(init_path), "%s/init.lock", directory) >=
@@ -687,56 +687,56 @@ static void os_cleanup_stale_arenas(const char *base, const char *current_leaf)
                 (int)sizeof(gate_path)) {
             continue;
         }
-        if (!os_open_file(init_path, 1, &init) ||
-            os_lock_file(init, 1, 1) != ACQ_OK) {
-            os_close_file(&init);
+        if (!csm_internal_os_open_file(init_path, 1, &init) ||
+            csm_internal_os_lock_file(init, 1, 1) != ACQ_OK) {
+            csm_internal_os_close_file(&init);
             continue;
         }
         init_locked = 1;
-        if (!os_lock_is_current(init, init_path) ||
-            !os_open_file(life_path, 1, &life) ||
-            os_lock_file(life, 1, 1) != ACQ_OK) {
-            os_close_file(&life);
-            os_unlock_file(init);
-            os_close_file(&init);
+        if (!csm_internal_os_lock_is_current(init, init_path) ||
+            !csm_internal_os_open_file(life_path, 1, &life) ||
+            csm_internal_os_lock_file(life, 1, 1) != ACQ_OK) {
+            csm_internal_os_close_file(&life);
+            csm_internal_os_unlock_file(init);
+            csm_internal_os_close_file(&init);
             continue;
         }
         life_locked = 1;
-        if (os_remove_data_files(directory)) {
-            os_delete_file(control_path);
-            os_delete_file(access_path);
-            os_delete_file(gate_path);
-            os_delete_file(life_path);
-            os_delete_file(init_path);
-            os_unlock_file(life);
-            os_close_file(&life);
+        if (csm_internal_os_remove_data_files(directory)) {
+            csm_internal_os_delete_file(control_path);
+            csm_internal_os_delete_file(access_path);
+            csm_internal_os_delete_file(gate_path);
+            csm_internal_os_delete_file(life_path);
+            csm_internal_os_delete_file(init_path);
+            csm_internal_os_unlock_file(life);
+            csm_internal_os_close_file(&life);
             life_locked = 0;
-            os_unlock_file(init);
-            os_close_file(&init);
+            csm_internal_os_unlock_file(init);
+            csm_internal_os_close_file(&init);
             init_locked = 0;
-            os_remove_arena_directory(directory);
+            csm_internal_os_remove_arena_directory(directory);
         }
         if (life_locked) {
-            os_unlock_file(life);
-            os_close_file(&life);
+            csm_internal_os_unlock_file(life);
+            csm_internal_os_close_file(&life);
         }
         if (init_locked) {
-            os_unlock_file(init);
-            os_close_file(&init);
+            csm_internal_os_unlock_file(init);
+            csm_internal_os_close_file(&init);
         }
     } while (FindNextFileW(search, &entry));
     FindClose(search);
 }
 
-static void os_pin_library(void)
+static void csm_internal_os_pin_library(void)
 {
     HMODULE module = NULL;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
                        GET_MODULE_HANDLE_EX_FLAG_PIN,
-                       (LPCWSTR)&os_pin_library, &module);
+                       (LPCWSTR)&csm_internal_os_pin_library, &module);
 }
 
-static uint64_t os_instance_seed(void)
+static uint64_t csm_internal_os_instance_seed(void)
 {
     LARGE_INTEGER q;
     QueryPerformanceCounter(&q);
@@ -744,12 +744,12 @@ static uint64_t os_instance_seed(void)
            (uint64_t)(uintptr_t)&g_ctx;
 }
 
-static uint32_t os_current_pid(void)
+static uint32_t csm_internal_os_current_pid(void)
 {
     return (uint32_t)GetCurrentProcessId();
 }
 
-static uint32_t os_find_labview_pid(void)
+static uint32_t csm_internal_os_find_labview_pid(void)
 {
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     DWORD pid;
@@ -781,7 +781,7 @@ static uint32_t os_find_labview_pid(void)
                         char image[1024];
                         if (WideCharToMultiByte(CP_UTF8, 0, entry.szExeFile, -1,
                                                 image, (int)sizeof(image), NULL, NULL) > 0 &&
-                            process_name_is_labview(image)) {
+                            csm_internal_process_name_is_labview(image)) {
                             found = (uint32_t)pid;
                         }
                     }
@@ -822,7 +822,7 @@ static uint32_t os_find_labview_pid(void)
 #else
 
 /* Returns 1 when set and non-empty, 0 when unset or empty, -1 when set but unusable. */
-static int os_getenv(const char *name, char *out, size_t cap)
+static int csm_internal_os_getenv(const char *name, char *out, size_t cap)
 {
     const char *v = getenv(name);
     size_t n;
@@ -837,7 +837,7 @@ static int os_getenv(const char *name, char *out, size_t cap)
     return 1;
 }
 
-static int os_open_arena_directory(const char *path)
+static int csm_internal_os_open_arena_directory(const char *path)
 {
     char component[256];
     const char *cursor;
@@ -926,13 +926,13 @@ static int os_open_arena_directory(const char *path)
     return 1;
 }
 
-static const char *os_path_basename(const char *path)
+static const char *csm_internal_os_path_basename(const char *path)
 {
     const char *slash = strrchr(path, '/');
     return slash == NULL ? path : slash + 1;
 }
 
-static int os_open_file(const char *path, int create, os_file_t *out)
+static int csm_internal_os_open_file(const char *path, int create, os_file_t *out)
 {
     int flags = O_RDWR | O_CLOEXEC | O_NOFOLLOW;
     if (create) {
@@ -941,11 +941,11 @@ static int os_open_file(const char *path, int create, os_file_t *out)
     if (g_arena_dir_fd < 0) {
         return 0;
     }
-    out->fd = openat(g_arena_dir_fd, os_path_basename(path), flags, 0600);
+    out->fd = openat(g_arena_dir_fd, csm_internal_os_path_basename(path), flags, 0600);
     return out->fd >= 0;
 }
 
-static void os_close_file(os_file_t *f)
+static void csm_internal_os_close_file(os_file_t *f)
 {
     if (!OS_FILE_INVALID(*f)) {
         close(f->fd);
@@ -953,7 +953,7 @@ static void os_close_file(os_file_t *f)
     }
 }
 
-static int os_file_size(os_file_t f, uint64_t *size)
+static int csm_internal_os_file_size(os_file_t f, uint64_t *size)
 {
     struct stat st;
     if (fstat(f.fd, &st) != 0 || st.st_size < 0) {
@@ -963,12 +963,12 @@ static int os_file_size(os_file_t f, uint64_t *size)
     return 1;
 }
 
-static int os_set_file_size(os_file_t f, uint64_t size)
+static int csm_internal_os_set_file_size(os_file_t f, uint64_t size)
 {
     return ftruncate(f.fd, (off_t)size) == 0;
 }
 
-static int os_map_file(os_file_t f, uint64_t length, void **addr)
+static int csm_internal_os_map_file(os_file_t f, uint64_t length, void **addr)
 {
     void *p;
     if (length == 0 || length > (uint64_t)SIZE_MAX) {
@@ -982,14 +982,14 @@ static int os_map_file(os_file_t f, uint64_t length, void **addr)
     return 1;
 }
 
-static void os_unmap_file(void *addr, uint64_t length)
+static void csm_internal_os_unmap_file(void *addr, uint64_t length)
 {
     if (addr != NULL) {
         munmap(addr, (size_t)length);
     }
 }
 
-static csm_acquire_result_t os_lock_file(os_file_t f, int exclusive, int nonblock)
+static csm_acquire_result_t csm_internal_os_lock_file(os_file_t f, int exclusive, int nonblock)
 {
     int op = exclusive ? LOCK_EX : LOCK_SH;
     int rc;
@@ -1008,12 +1008,12 @@ static csm_acquire_result_t os_lock_file(os_file_t f, int exclusive, int nonbloc
     return ACQ_IO;
 }
 
-static int os_unlock_file(os_file_t f)
+static int csm_internal_os_unlock_file(os_file_t f)
 {
     return flock(f.fd, LOCK_UN) == 0;
 }
 
-static int os_fd_is_current(int dir_fd, int fd, const char *leaf)
+static int csm_internal_os_fd_is_current(int dir_fd, int fd, const char *leaf)
 {
     struct stat held;
     struct stat named;
@@ -1023,18 +1023,18 @@ static int os_fd_is_current(int dir_fd, int fd, const char *leaf)
 }
 
 /* True when the locked descriptor still refers to the file currently linked at path. */
-static int os_lock_is_current(os_file_t f, const char *path)
+static int csm_internal_os_lock_is_current(os_file_t f, const char *path)
 {
     return g_arena_dir_fd >= 0 &&
-           os_fd_is_current(g_arena_dir_fd, f.fd, os_path_basename(path));
+           csm_internal_os_fd_is_current(g_arena_dir_fd, f.fd, csm_internal_os_path_basename(path));
 }
 
-static int os_last_error_transient(void)
+static int csm_internal_os_last_error_transient(void)
 {
     return errno == ENOENT;
 }
 
-static void os_sleep_ms(unsigned ms)
+static void csm_internal_os_sleep_ms(unsigned ms)
 {
     struct timespec ts;
     ts.tv_sec = (time_t)(ms / 1000u);
@@ -1043,13 +1043,13 @@ static void os_sleep_ms(unsigned ms)
     }
 }
 
-static int os_delete_file(const char *path)
+static int csm_internal_os_delete_file(const char *path)
 {
     return g_arena_dir_fd >= 0 &&
-           unlinkat(g_arena_dir_fd, os_path_basename(path), 0) == 0;
+           unlinkat(g_arena_dir_fd, csm_internal_os_path_basename(path), 0) == 0;
 }
 
-static int os_remove_data_files(const char *dir)
+static int csm_internal_os_remove_data_files(const char *dir)
 {
     DIR *d;
     struct dirent *ent;
@@ -1077,13 +1077,13 @@ static int os_remove_data_files(const char *dir)
     return ok;
 }
 
-static int os_remove_arena_directory(const char *path)
+static int csm_internal_os_remove_arena_directory(const char *path)
 {
     return g_arena_base_fd >= 0 &&
-           unlinkat(g_arena_base_fd, os_path_basename(path), AT_REMOVEDIR) == 0;
+           unlinkat(g_arena_base_fd, csm_internal_os_path_basename(path), AT_REMOVEDIR) == 0;
 }
 
-static int os_arena_file_name(const char *name)
+static int csm_internal_os_arena_file_name(const char *name)
 {
     size_t i;
     if (strcmp(name, "control.bin") == 0 || strcmp(name, "access.lock") == 0 ||
@@ -1104,14 +1104,14 @@ static int os_arena_file_name(const char *name)
     return 1;
 }
 
-static int os_safe_lock_file(int fd)
+static int csm_internal_os_safe_lock_file(int fd)
 {
     struct stat st;
     return fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == getuid() &&
            (st.st_mode & 077u) == 0u;
 }
 
-static void os_cleanup_stale_arenas(const char *base, const char *current_leaf)
+static void csm_internal_os_cleanup_stale_arenas(const char *base, const char *current_leaf)
 {
     int base_fd;
     DIR *base_dir;
@@ -1133,7 +1133,7 @@ static void os_cleanup_stale_arenas(const char *base, const char *current_leaf)
         struct stat st;
         DIR *arena_dir;
         struct dirent *file;
-        if (!arena_leaf_valid(entry->d_name) || strcmp(entry->d_name, current_leaf) == 0) {
+        if (!csm_internal_arena_leaf_valid(entry->d_name) || strcmp(entry->d_name, current_leaf) == 0) {
             continue;
         }
         dir_fd = openat(base_fd, entry->d_name,
@@ -1147,8 +1147,8 @@ static void os_cleanup_stale_arenas(const char *base, const char *current_leaf)
         }
         init_fd = openat(dir_fd, "init.lock", O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
         life_fd = openat(dir_fd, "life.lock", O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
-        if (init_fd < 0 || life_fd < 0 || !os_safe_lock_file(init_fd) ||
-            !os_safe_lock_file(life_fd) || flock(init_fd, LOCK_EX | LOCK_NB) != 0) {
+        if (init_fd < 0 || life_fd < 0 || !csm_internal_os_safe_lock_file(init_fd) ||
+            !csm_internal_os_safe_lock_file(life_fd) || flock(init_fd, LOCK_EX | LOCK_NB) != 0) {
             if (init_fd >= 0) {
                 close(init_fd);
             }
@@ -1158,7 +1158,7 @@ static void os_cleanup_stale_arenas(const char *base, const char *current_leaf)
             close(dir_fd);
             continue;
         }
-        if (!os_fd_is_current(dir_fd, init_fd, "init.lock") ||
+        if (!csm_internal_os_fd_is_current(dir_fd, init_fd, "init.lock") ||
             flock(life_fd, LOCK_EX | LOCK_NB) != 0) {
             flock(init_fd, LOCK_UN);
             close(init_fd);
@@ -1170,7 +1170,7 @@ static void os_cleanup_stale_arenas(const char *base, const char *current_leaf)
         if (arena_dir != NULL) {
             rewinddir(arena_dir);
             while ((file = readdir(arena_dir)) != NULL) {
-                if (os_arena_file_name(file->d_name)) {
+                if (csm_internal_os_arena_file_name(file->d_name)) {
                     unlinkat(dir_fd, file->d_name, 0);
                 }
             }
@@ -1187,11 +1187,11 @@ static void os_cleanup_stale_arenas(const char *base, const char *current_leaf)
     close(base_fd);
 }
 
-static void os_pin_library(void)
+static void csm_internal_os_pin_library(void)
 {
 }
 
-static uint64_t os_instance_seed(void)
+static uint64_t csm_internal_os_instance_seed(void)
 {
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
@@ -1199,12 +1199,12 @@ static uint64_t os_instance_seed(void)
            ((uint64_t)getpid() << 16) ^ (uint64_t)(uintptr_t)&g_ctx;
 }
 
-static uint32_t os_current_pid(void)
+static uint32_t csm_internal_os_current_pid(void)
 {
     return (uint32_t)getpid();
 }
 
-static int read_process_status(uint32_t pid, char *name, size_t cap, uint32_t *ppid)
+static int csm_internal_read_process_status(uint32_t pid, char *name, size_t cap, uint32_t *ppid)
 {
     char path[64];
     char line[1024];
@@ -1244,17 +1244,17 @@ static int read_process_status(uint32_t pid, char *name, size_t cap, uint32_t *p
     return 1;
 }
 
-static uint32_t os_find_labview_pid(void)
+static uint32_t csm_internal_os_find_labview_pid(void)
 {
     uint32_t pid = (uint32_t)getpid();
     int depth;
     for (depth = 0; depth < 32; depth++) {
         char name[64];
         uint32_t parent = 0;
-        if (!read_process_status(pid, name, sizeof(name), &parent)) {
+        if (!csm_internal_read_process_status(pid, name, sizeof(name), &parent)) {
             return 0;
         }
-        if (process_name_is_labview(name)) {
+        if (csm_internal_process_name_is_labview(name)) {
             return pid;
         }
         if (parent <= 1u || parent == pid) {
@@ -1271,7 +1271,7 @@ static uint32_t os_find_labview_pid(void)
 /*  Small helpers                                                           */
 /* ------------------------------------------------------------------------- */
 
-static int arena_name_valid(const char *name)
+static int csm_internal_arena_name_valid(const char *name)
 {
     size_t n;
     if (name == NULL) {
@@ -1281,7 +1281,7 @@ static int arena_name_valid(const char *name)
     return n > 0u && n < CSM_ARENA_NAME_MAX;
 }
 
-static uint64_t fnv1a(const char *s)
+static uint64_t csm_internal_fnv1a(const char *s)
 {
     uint64_t h = CSM_FNV_OFFSET;
     while (*s != '\0') {
@@ -1291,7 +1291,7 @@ static uint64_t fnv1a(const char *s)
     return h;
 }
 
-static uint64_t splitmix64(uint64_t x)
+static uint64_t csm_internal_splitmix64(uint64_t x)
 {
     x += 0x9E3779B97F4A7C15ull;
     x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
@@ -1306,7 +1306,7 @@ static INIT_ONCE g_crc32_once = INIT_ONCE_STATIC_INIT;
 static pthread_once_t g_crc32_once = PTHREAD_ONCE_INIT;
 #endif
 
-static void initialize_crc32_table(void)
+static void csm_internal_initialize_crc32_table(void)
 {
     size_t i;
     for (i = 0; i < 256u; i++) {
@@ -1321,24 +1321,24 @@ static void initialize_crc32_table(void)
 }
 
 #if defined(_WIN32)
-static BOOL CALLBACK initialize_crc32_once(PINIT_ONCE once, PVOID parameter, PVOID *context)
+static BOOL CALLBACK csm_internal_initialize_crc32_once(PINIT_ONCE once, PVOID parameter, PVOID *context)
 {
     (void)once;
     (void)parameter;
     (void)context;
-    initialize_crc32_table();
+    csm_internal_initialize_crc32_table();
     return TRUE;
 }
 #endif
 
-static uint32_t crc32_bytes(const unsigned char *data, size_t len)
+static uint32_t csm_internal_crc32_bytes(const unsigned char *data, size_t len)
 {
     uint32_t crc = 0xFFFFFFFFu;
     size_t i;
 #if defined(_WIN32)
-    InitOnceExecuteOnce(&g_crc32_once, initialize_crc32_once, NULL, NULL);
+    InitOnceExecuteOnce(&g_crc32_once, csm_internal_initialize_crc32_once, NULL, NULL);
 #else
-    pthread_once(&g_crc32_once, initialize_crc32_table);
+    pthread_once(&g_crc32_once, csm_internal_initialize_crc32_table);
 #endif
     for (i = 0; i < len; i++) {
         crc = g_crc32_table[(crc ^ data[i]) & 0xFFu] ^ (crc >> 8);
@@ -1346,18 +1346,18 @@ static uint32_t crc32_bytes(const unsigned char *data, size_t len)
     return ~crc;
 }
 
-static void header_seal(csm_header_t *h)
+static void csm_internal_header_seal(csm_header_t *h)
 {
-    h->crc = crc32_bytes((const unsigned char *)h, offsetof(csm_header_t, crc));
+    h->crc = csm_internal_crc32_bytes((const unsigned char *)h, offsetof(csm_header_t, crc));
 }
 
-static int header_crc_ok(const csm_header_t *h)
+static int csm_internal_header_crc_ok(const csm_header_t *h)
 {
-    uint32_t expected = crc32_bytes((const unsigned char *)h, offsetof(csm_header_t, crc));
+    uint32_t expected = csm_internal_crc32_bytes((const unsigned char *)h, offsetof(csm_header_t, crc));
     return expected == h->crc;
 }
 
-static int header_name_ok(const csm_header_t *h, const char *name)
+static int csm_internal_header_name_ok(const csm_header_t *h, const char *name)
 {
     char stored[CSM_ARENA_NAME_MAX];
     memcpy(stored, h->name, sizeof(stored));
@@ -1367,7 +1367,7 @@ static int header_name_ok(const csm_header_t *h, const char *name)
     return strcmp(stored, name) == 0;
 }
 
-static int header_valid(const csm_header_t *h, const char *name)
+static int csm_internal_header_valid(const csm_header_t *h, const char *name)
 {
     if (h->magic != CSM_ARENA_MAGIC) {
         return 0;
@@ -1375,7 +1375,7 @@ static int header_valid(const csm_header_t *h, const char *name)
     if (h->version != CSM_MASSDATA_ABI_VERSION) {
         return 0;
     }
-    if (!header_crc_ok(h) || !header_name_ok(h, name)) {
+    if (!csm_internal_header_crc_ok(h) || !csm_internal_header_name_ok(h, name)) {
         return 0;
     }
     if (h->capacity == 0u || h->floor > h->write_total) {
@@ -1384,7 +1384,7 @@ static int header_valid(const csm_header_t *h, const char *name)
     return 1;
 }
 
-static int header_unsupported(const csm_header_t *h)
+static int csm_internal_header_unsupported(const csm_header_t *h)
 {
     if (h->magic != CSM_ARENA_MAGIC) {
         return 0;
@@ -1392,14 +1392,14 @@ static int header_unsupported(const csm_header_t *h)
     return h->version != CSM_MASSDATA_ABI_VERSION;
 }
 
-static int header_name_conflict(const csm_header_t *h, const char *name)
+static int csm_internal_header_name_conflict(const csm_header_t *h, const char *name)
 {
     return h->magic == CSM_ARENA_MAGIC &&
            h->version == CSM_MASSDATA_ABI_VERSION &&
-           header_crc_ok(h) && !header_name_ok(h, name);
+           csm_internal_header_crc_ok(h) && !csm_internal_header_name_ok(h, name);
 }
 
-static int parse_u64(const char **pp, uint64_t *out)
+static int csm_internal_parse_u64(const char **pp, uint64_t *out)
 {
     const char *p = *pp;
     uint64_t v = 0;
@@ -1419,7 +1419,7 @@ static int parse_u64(const char **pp, uint64_t *out)
     return 1;
 }
 
-static csm_massdata_status_t parse_argument(const char *argument,
+static csm_massdata_status_t csm_internal_parse_argument(const char *argument,
                                             uint64_t *start_out,
                                             uint64_t *size_out,
                                             char *data_type,
@@ -1439,7 +1439,7 @@ static csm_massdata_status_t parse_argument(const char *argument,
         return CSM_MASSDATA_ERR_PARSE;
     }
     p += 6;
-    if (!parse_u64(&p, &start) || *p != ';') {
+    if (!csm_internal_parse_u64(&p, &start) || *p != ';') {
         return CSM_MASSDATA_ERR_PARSE;
     }
     p++;
@@ -1447,7 +1447,7 @@ static csm_massdata_status_t parse_argument(const char *argument,
         return CSM_MASSDATA_ERR_PARSE;
     }
     p += 5;
-    if (!parse_u64(&p, &size)) {
+    if (!csm_internal_parse_u64(&p, &size)) {
         return CSM_MASSDATA_ERR_PARSE;
     }
     if (data_type != NULL && data_type_cap > 0u) {
@@ -1485,18 +1485,18 @@ static csm_massdata_status_t parse_argument(const char *argument,
 /*  Paths and arena lifetime                                                */
 /* ------------------------------------------------------------------------- */
 
-static int path_join(char *out, size_t cap, const char *a, const char *b)
+static int csm_internal_path_join(char *out, size_t cap, const char *a, const char *b)
 {
     int n = snprintf(out, cap, "%s/%s", a, b);
     return n > 0 && (size_t)n < cap;
 }
 
-static int build_paths(const char *name, arena_paths_t *p)
+static int csm_internal_build_paths(const char *name, arena_paths_t *p)
 {
     char base[1500];
     char runtime[1024];
     char hash[32];
-    int runtime_set = os_getenv("CSM_MASSDATA_RUNTIME_DIR", runtime, sizeof(runtime));
+    int runtime_set = csm_internal_os_getenv("CSM_MASSDATA_RUNTIME_DIR", runtime, sizeof(runtime));
     if (runtime_set < 0) {
         return 0;
     }
@@ -1518,7 +1518,7 @@ static int build_paths(const char *name, arena_paths_t *p)
         }
     } else {
 #if defined(_WIN32)
-        if (os_getenv("LOCALAPPDATA", base, sizeof(base)) <= 0) {
+        if (csm_internal_os_getenv("LOCALAPPDATA", base, sizeof(base)) <= 0) {
             return 0;
         }
         {
@@ -1538,7 +1538,7 @@ static int build_paths(const char *name, arena_paths_t *p)
             uid_t uid = getuid();
             struct stat st;
             const char *root = NULL;
-            if (os_getenv("XDG_RUNTIME_DIR", runtime, sizeof(runtime)) > 0) {
+            if (csm_internal_os_getenv("XDG_RUNTIME_DIR", runtime, sizeof(runtime)) > 0) {
                 root = runtime[0] == '/' ? runtime : NULL;
             } else if (stat("/dev/shm", &st) == 0 && S_ISDIR(st.st_mode)) {
                 root = "/dev/shm";
@@ -1557,42 +1557,42 @@ static int build_paths(const char *name, arena_paths_t *p)
         }
 #endif
     }
-    snprintf(hash, sizeof(hash), "%016" PRIx64, fnv1a(name));
+    snprintf(hash, sizeof(hash), "%016" PRIx64, csm_internal_fnv1a(name));
     if (snprintf(p->base, sizeof(p->base), "%s", base) >= (int)sizeof(p->base)) {
         return 0;
     }
-    if (path_join(p->dir, sizeof(p->dir), base, hash) == 0) {
+    if (csm_internal_path_join(p->dir, sizeof(p->dir), base, hash) == 0) {
         return 0;
     }
-    if (path_join(p->control, sizeof(p->control), p->dir, "control.bin") == 0) {
+    if (csm_internal_path_join(p->control, sizeof(p->control), p->dir, "control.bin") == 0) {
         return 0;
     }
-    if (path_join(p->access, sizeof(p->access), p->dir, "access.lock") == 0) {
+    if (csm_internal_path_join(p->access, sizeof(p->access), p->dir, "access.lock") == 0) {
         return 0;
     }
-    if (path_join(p->gate, sizeof(p->gate), p->dir, "gate.lock") == 0) {
+    if (csm_internal_path_join(p->gate, sizeof(p->gate), p->dir, "gate.lock") == 0) {
         return 0;
     }
-    if (path_join(p->init, sizeof(p->init), p->dir, "init.lock") == 0) {
+    if (csm_internal_path_join(p->init, sizeof(p->init), p->dir, "init.lock") == 0) {
         return 0;
     }
-    if (path_join(p->life, sizeof(p->life), p->dir, "life.lock") == 0) {
+    if (csm_internal_path_join(p->life, sizeof(p->life), p->dir, "life.lock") == 0) {
         return 0;
     }
     return 1;
 }
 
-static void data_file_path(const arena_paths_t *p, uint64_t gen, char *out, size_t cap)
+static void csm_internal_data_file_path(const arena_paths_t *p, uint64_t gen, char *out, size_t cap)
 {
     snprintf(out, cap, "%s/data-%016" PRIx64 ".bin", p->dir, gen);
 }
 
-static uint64_t make_instance_id(void)
+static uint64_t csm_internal_make_instance_id(void)
 {
-    return splitmix64(os_instance_seed() ^ ((uint64_t)(uintptr_t)&g_ctx));
+    return csm_internal_splitmix64(csm_internal_os_instance_seed() ^ ((uint64_t)(uintptr_t)&g_ctx));
 }
 
-static void fill_header(csm_header_t *h,
+static void csm_internal_fill_header(csm_header_t *h,
                         const char *name,
                         uint64_t gen,
                         uint64_t capacity,
@@ -1608,7 +1608,7 @@ static void fill_header(csm_header_t *h,
     memcpy(h->name, name, strlen(name) + 1u);
 }
 
-static void slot_write(void *control, uint32_t slot, const csm_header_t *h)
+static void csm_internal_slot_write(void *control, uint32_t slot, const csm_header_t *h)
 {
     unsigned char block[CSM_SLOT_SIZE];
     memset(block, 0, sizeof(block));
@@ -1616,17 +1616,17 @@ static void slot_write(void *control, uint32_t slot, const csm_header_t *h)
     memcpy((unsigned char *)control + (size_t)slot * CSM_SLOT_SIZE, block, sizeof(block));
 }
 
-static void publish_header(void *control, csm_header_t *h)
+static void csm_internal_publish_header(void *control, csm_header_t *h)
 {
-    uint32_t active = atomic_load_u32((const unsigned char *)control + CSM_ACTIVE_OFFSET);
+    uint32_t active = csm_internal_atomic_load_u32((const unsigned char *)control + CSM_ACTIVE_OFFSET);
     uint32_t target = active <= 1u ? 1u - active : 0u;
-    header_seal(h);
-    slot_write(control, target, h);
-    memory_barrier();
-    atomic_store_u32((unsigned char *)control + CSM_ACTIVE_OFFSET, target);
+    csm_internal_header_seal(h);
+    csm_internal_slot_write(control, target, h);
+    csm_internal_memory_barrier();
+    csm_internal_atomic_store_u32((unsigned char *)control + CSM_ACTIVE_OFFSET, target);
 }
 
-static int load_slot(const void *control, uint32_t slot, csm_header_t *h)
+static int csm_internal_load_slot(const void *control, uint32_t slot, csm_header_t *h)
 {
     if (slot > 1u) {
         return 0;
@@ -1635,58 +1635,58 @@ static int load_slot(const void *control, uint32_t slot, csm_header_t *h)
     return 1;
 }
 
-static int load_active_header(void *control, csm_header_t *h, uint32_t *slot)
+static int csm_internal_load_active_header(void *control, csm_header_t *h, uint32_t *slot)
 {
-    uint32_t active = atomic_load_u32((const unsigned char *)control + CSM_ACTIVE_OFFSET);
+    uint32_t active = csm_internal_atomic_load_u32((const unsigned char *)control + CSM_ACTIVE_OFFSET);
     if (active > 1u) {
         return 0;
     }
-    load_slot(control, active, h);
+    csm_internal_load_slot(control, active, h);
     if (slot != NULL) {
         *slot = active;
     }
-    return header_valid(h, g_ctx.name);
+    return csm_internal_header_valid(h, g_ctx.name);
 }
 
-static int load_best_header(void *control,
+static int csm_internal_load_best_header(void *control,
                             csm_header_t *h,
                             uint32_t *slot,
                             int *active_ok,
                             csm_massdata_status_t *unsupported)
 {
-    uint32_t active = atomic_load_u32((const unsigned char *)control + CSM_ACTIVE_OFFSET);
+    uint32_t active = csm_internal_atomic_load_u32((const unsigned char *)control + CSM_ACTIVE_OFFSET);
     csm_header_t a;
     csm_header_t b;
     int va = 0;
     int vb = 0;
     *unsupported = CSM_MASSDATA_OK;
     if (active <= 1u) {
-        load_slot(control, active, &a);
-        va = header_valid(&a, g_ctx.name);
+        csm_internal_load_slot(control, active, &a);
+        va = csm_internal_header_valid(&a, g_ctx.name);
         if (va) {
             *h = a;
             *slot = active;
             *active_ok = 1;
             return 1;
         }
-        if (header_name_conflict(&a, g_ctx.name)) {
+        if (csm_internal_header_name_conflict(&a, g_ctx.name)) {
             *unsupported = CSM_MASSDATA_ERR_ARENA_NAME;
             return 0;
         }
-        if (header_unsupported(&a)) {
+        if (csm_internal_header_unsupported(&a)) {
             *unsupported = CSM_MASSDATA_ERR_ABI_MISMATCH;
             return 0;
         }
     }
-    load_slot(control, 0u, &a);
-    load_slot(control, 1u, &b);
-    va = header_valid(&a, g_ctx.name);
-    vb = header_valid(&b, g_ctx.name);
-    if (header_name_conflict(&a, g_ctx.name) || header_name_conflict(&b, g_ctx.name)) {
+    csm_internal_load_slot(control, 0u, &a);
+    csm_internal_load_slot(control, 1u, &b);
+    va = csm_internal_header_valid(&a, g_ctx.name);
+    vb = csm_internal_header_valid(&b, g_ctx.name);
+    if (csm_internal_header_name_conflict(&a, g_ctx.name) || csm_internal_header_name_conflict(&b, g_ctx.name)) {
         *unsupported = CSM_MASSDATA_ERR_ARENA_NAME;
         return 0;
     }
-    if (header_unsupported(&a) || header_unsupported(&b)) {
+    if (csm_internal_header_unsupported(&a) || csm_internal_header_unsupported(&b)) {
         *unsupported = CSM_MASSDATA_ERR_ABI_MISMATCH;
         return 0;
     }
@@ -1704,124 +1704,124 @@ static int load_best_header(void *control,
     return 1;
 }
 
-static int remove_all_arena_data(const arena_paths_t *p)
+static int csm_internal_remove_all_arena_data(const arena_paths_t *p)
 {
-    os_remove_data_files(p->dir);
-    os_delete_file(p->control);
+    csm_internal_os_remove_data_files(p->dir);
+    csm_internal_os_delete_file(p->control);
     return 1;
 }
 
-static int reset_arena_files(const arena_paths_t *p, size_t capacity, uint64_t *instance_out)
+static int csm_internal_reset_arena_files(const arena_paths_t *p, size_t capacity, uint64_t *instance_out)
 {
     char data_path[2048];
     os_file_t df;
     os_file_t cf;
     void *control = NULL;
     csm_header_t h;
-    uint64_t instance = make_instance_id();
+    uint64_t instance = csm_internal_make_instance_id();
     if (capacity == 0u) {
         return 0;
     }
-    if (!remove_all_arena_data(p)) {
+    if (!csm_internal_remove_all_arena_data(p)) {
         return 0;
     }
-    data_file_path(p, 1u, data_path, sizeof(data_path));
-    if (!os_open_file(data_path, 1, &df)) {
+    csm_internal_data_file_path(p, 1u, data_path, sizeof(data_path));
+    if (!csm_internal_os_open_file(data_path, 1, &df)) {
         return 0;
     }
-    if (!os_set_file_size(df, capacity)) {
-        os_close_file(&df);
+    if (!csm_internal_os_set_file_size(df, capacity)) {
+        csm_internal_os_close_file(&df);
         return 0;
     }
-    os_close_file(&df);
-    if (!os_open_file(p->control, 1, &cf)) {
+    csm_internal_os_close_file(&df);
+    if (!csm_internal_os_open_file(p->control, 1, &cf)) {
         return 0;
     }
-    if (!os_set_file_size(cf, CSM_CONTROL_SIZE)) {
-        os_close_file(&cf);
+    if (!csm_internal_os_set_file_size(cf, CSM_CONTROL_SIZE)) {
+        csm_internal_os_close_file(&cf);
         return 0;
     }
-    if (!os_map_file(cf, CSM_CONTROL_SIZE, &control)) {
-        os_close_file(&cf);
+    if (!csm_internal_os_map_file(cf, CSM_CONTROL_SIZE, &control)) {
+        csm_internal_os_close_file(&cf);
         return 0;
     }
-    os_close_file(&cf);
+    csm_internal_os_close_file(&cf);
     memset(control, 0, CSM_CONTROL_SIZE);
-    fill_header(&h, g_ctx.name, 1u, (uint64_t)capacity, instance);
-    header_seal(&h);
-    slot_write(control, 0u, &h);
-    memory_barrier();
-    atomic_store_u32((unsigned char *)control + CSM_ACTIVE_OFFSET, 0u);
-    os_unmap_file(control, CSM_CONTROL_SIZE);
+    csm_internal_fill_header(&h, g_ctx.name, 1u, (uint64_t)capacity, instance);
+    csm_internal_header_seal(&h);
+    csm_internal_slot_write(control, 0u, &h);
+    csm_internal_memory_barrier();
+    csm_internal_atomic_store_u32((unsigned char *)control + CSM_ACTIVE_OFFSET, 0u);
+    csm_internal_os_unmap_file(control, CSM_CONTROL_SIZE);
     if (instance_out != NULL) {
         *instance_out = instance;
     }
     return 1;
 }
 
-static void close_life(void)
+static void csm_internal_close_life(void)
 {
     if (!OS_FILE_INVALID(g_ctx.life)) {
-        os_unlock_file(g_ctx.life);
-        os_close_file(&g_ctx.life);
+        csm_internal_os_unlock_file(g_ctx.life);
+        csm_internal_os_close_file(&g_ctx.life);
     }
 }
 
 /* Drops mappings and lock handles without touching locks held through other handles. */
-static void release_process_resources(void)
+static void csm_internal_release_process_resources(void)
 {
     if (g_ctrl_cache.valid) {
-        os_unmap_file(g_ctrl_cache.view, CSM_CONTROL_SIZE);
+        csm_internal_os_unmap_file(g_ctrl_cache.view, CSM_CONTROL_SIZE);
     }
     memset(&g_ctrl_cache, 0, sizeof(g_ctrl_cache));
     if (g_data_cache.valid) {
-        os_unmap_file(g_data_cache.view, g_data_cache.length);
+        csm_internal_os_unmap_file(g_data_cache.view, g_data_cache.length);
     }
     memset(&g_data_cache, 0, sizeof(g_data_cache));
     if (g_access_file_open) {
-        os_close_file(&g_access_file);
-        os_close_file(&g_gate_file);
+        csm_internal_os_close_file(&g_access_file);
+        csm_internal_os_close_file(&g_gate_file);
         g_access_file_open = 0;
     }
     g_access_readers = 0u;
     g_access_draining = 0;
 }
 
-static void detach_at_exit(void)
+static void csm_internal_detach_at_exit(void)
 {
-    if (atomic_load_u32(&g_ctx.attached) == 0u) {
+    if (csm_internal_atomic_load_u32(&g_ctx.attached) == 0u) {
         return;
     }
 #if defined(_WIN32)
     /* Other threads are already terminated when the module's exit handlers run. */
-    release_process_resources();
+    csm_internal_release_process_resources();
 #endif
-    close_life();
+    csm_internal_close_life();
     {
         os_file_t init;
-        if (os_open_file(g_ctx.paths.init, 1, &init)) {
-            if (os_lock_file(init, 1, 1) == ACQ_OK) {
+        if (csm_internal_os_open_file(g_ctx.paths.init, 1, &init)) {
+            if (csm_internal_os_lock_file(init, 1, 1) == ACQ_OK) {
                 os_file_t life;
-                if (os_lock_is_current(init, g_ctx.paths.init) &&
-                    os_open_file(g_ctx.paths.life, 1, &life)) {
-                    if (os_lock_file(life, 1, 1) == ACQ_OK) {
-                        remove_all_arena_data(&g_ctx.paths);
-                        os_delete_file(g_ctx.paths.access);
-                        os_delete_file(g_ctx.paths.gate);
-                        os_delete_file(g_ctx.paths.life);
-                        os_delete_file(g_ctx.paths.init);
-                        os_unlock_file(life);
-                        os_close_file(&life);
-                        os_unlock_file(init);
-                        os_close_file(&init);
-                        os_remove_arena_directory(g_ctx.paths.dir);
+                if (csm_internal_os_lock_is_current(init, g_ctx.paths.init) &&
+                    csm_internal_os_open_file(g_ctx.paths.life, 1, &life)) {
+                    if (csm_internal_os_lock_file(life, 1, 1) == ACQ_OK) {
+                        csm_internal_remove_all_arena_data(&g_ctx.paths);
+                        csm_internal_os_delete_file(g_ctx.paths.access);
+                        csm_internal_os_delete_file(g_ctx.paths.gate);
+                        csm_internal_os_delete_file(g_ctx.paths.life);
+                        csm_internal_os_delete_file(g_ctx.paths.init);
+                        csm_internal_os_unlock_file(life);
+                        csm_internal_os_close_file(&life);
+                        csm_internal_os_unlock_file(init);
+                        csm_internal_os_close_file(&init);
+                        csm_internal_os_remove_arena_directory(g_ctx.paths.dir);
                         return;
                     }
-                    os_close_file(&life);
+                    csm_internal_os_close_file(&life);
                 }
-                os_unlock_file(init);
+                csm_internal_os_unlock_file(init);
             }
-            os_close_file(&init);
+            csm_internal_os_close_file(&init);
         }
     }
 }
@@ -1829,26 +1829,26 @@ static void detach_at_exit(void)
 #if !defined(_WIN32)
 static pthread_once_t g_fork_handlers_once = PTHREAD_ONCE_INIT;
 
-static void fork_prepare(void)
+static void csm_internal_fork_prepare(void)
 {
-    attach_guard_lock();
-    local_write_lock();
-    access_guard_lock();
-    cache_guard_lock();
-    status_guard_lock();
+    csm_internal_attach_guard_lock();
+    csm_internal_local_write_lock();
+    csm_internal_access_guard_lock();
+    csm_internal_cache_guard_lock();
+    csm_internal_status_guard_lock();
 }
 
-static void fork_parent(void)
+static void csm_internal_fork_parent(void)
 {
-    status_guard_unlock();
-    cache_guard_unlock();
-    access_guard_unlock();
-    local_write_unlock();
-    attach_guard_unlock();
+    csm_internal_status_guard_unlock();
+    csm_internal_cache_guard_unlock();
+    csm_internal_access_guard_unlock();
+    csm_internal_local_write_unlock();
+    csm_internal_attach_guard_unlock();
 }
 
 /* The child shares the parent's open file descriptions; it must reattach with its own. */
-static void fork_child(void)
+static void csm_internal_fork_child(void)
 {
     /* glibc ties a write-locked rwlock to the parent's thread id, so the child reinitializes. */
     pthread_mutex_init(&g_attach_guard, NULL);
@@ -1856,86 +1856,86 @@ static void fork_child(void)
     pthread_mutex_init(&g_access_guard, NULL);
     pthread_mutex_init(&g_cache_guard, NULL);
     pthread_mutex_init(&g_status_guard, NULL);
-    if (atomic_load_u32(&g_ctx.attached) != 0u) {
-        release_process_resources();
-        os_close_file(&g_ctx.life);
+    if (csm_internal_atomic_load_u32(&g_ctx.attached) != 0u) {
+        csm_internal_release_process_resources();
+        csm_internal_os_close_file(&g_ctx.life);
         g_ctx.keep_name = 1;
-        atomic_store_u32(&g_ctx.attached, 0u);
+        csm_internal_atomic_store_u32(&g_ctx.attached, 0u);
     }
 }
 
-static void register_fork_handlers(void)
+static void csm_internal_register_fork_handlers(void)
 {
-    pthread_atfork(fork_prepare, fork_parent, fork_child);
+    pthread_atfork(csm_internal_fork_prepare, csm_internal_fork_parent, csm_internal_fork_child);
 }
 #endif
 
 #define CSM_ATTACH_RETRY      1
 #define CSM_ATTACH_ATTEMPTS   200
 
-static csm_massdata_status_t attach_once(void)
+static csm_massdata_status_t csm_internal_attach_once(void)
 {
     os_file_t init;
     os_file_t life;
     csm_acquire_result_t ar;
     int retry;
 #if defined(_WIN32)
-    if (!os_ensure_dir_tree(g_ctx.paths.dir)) {
-        return os_last_error_transient() ? CSM_ATTACH_RETRY : CSM_MASSDATA_ERR_IO;
+    if (!csm_internal_os_ensure_dir_tree(g_ctx.paths.dir)) {
+        return csm_internal_os_last_error_transient() ? CSM_ATTACH_RETRY : CSM_MASSDATA_ERR_IO;
     }
 #else
-    if (!os_open_arena_directory(g_ctx.paths.dir)) {
-        return os_last_error_transient() ? CSM_ATTACH_RETRY : CSM_MASSDATA_ERR_IO;
+    if (!csm_internal_os_open_arena_directory(g_ctx.paths.dir)) {
+        return csm_internal_os_last_error_transient() ? CSM_ATTACH_RETRY : CSM_MASSDATA_ERR_IO;
     }
 #endif
     {
         const char *leaf = strrchr(g_ctx.paths.dir, '/');
-        os_cleanup_stale_arenas(g_ctx.paths.base, leaf == NULL ? g_ctx.paths.dir : leaf + 1);
+        csm_internal_os_cleanup_stale_arenas(g_ctx.paths.base, leaf == NULL ? g_ctx.paths.dir : leaf + 1);
     }
-    if (!os_open_file(g_ctx.paths.init, 1, &init)) {
-        return os_last_error_transient() ? CSM_ATTACH_RETRY : CSM_MASSDATA_ERR_IO;
+    if (!csm_internal_os_open_file(g_ctx.paths.init, 1, &init)) {
+        return csm_internal_os_last_error_transient() ? CSM_ATTACH_RETRY : CSM_MASSDATA_ERR_IO;
     }
-    if (os_lock_file(init, 1, 0) != ACQ_OK) {
-        os_close_file(&init);
+    if (csm_internal_os_lock_file(init, 1, 0) != ACQ_OK) {
+        csm_internal_os_close_file(&init);
         return CSM_MASSDATA_ERR_IO;
     }
-    if (!os_lock_is_current(init, g_ctx.paths.init)) {
-        os_unlock_file(init);
-        os_close_file(&init);
+    if (!csm_internal_os_lock_is_current(init, g_ctx.paths.init)) {
+        csm_internal_os_unlock_file(init);
+        csm_internal_os_close_file(&init);
         return CSM_ATTACH_RETRY;
     }
-    if (!os_open_file(g_ctx.paths.life, 1, &life)) {
-        retry = os_last_error_transient();
-        os_unlock_file(init);
-        os_close_file(&init);
+    if (!csm_internal_os_open_file(g_ctx.paths.life, 1, &life)) {
+        retry = csm_internal_os_last_error_transient();
+        csm_internal_os_unlock_file(init);
+        csm_internal_os_close_file(&init);
         return retry ? CSM_ATTACH_RETRY : CSM_MASSDATA_ERR_IO;
     }
-    ar = os_lock_file(life, 1, 1);
+    ar = csm_internal_os_lock_file(life, 1, 1);
     if (ar == ACQ_OK) {
-        int ok = reset_arena_files(&g_ctx.paths, g_ctx.default_capacity, NULL);
-        os_unlock_file(life);
-        if (!ok || os_lock_file(life, 0, 0) != ACQ_OK) {
-            os_close_file(&life);
-            os_close_file(&init);
+        int ok = csm_internal_reset_arena_files(&g_ctx.paths, g_ctx.default_capacity, NULL);
+        csm_internal_os_unlock_file(life);
+        if (!ok || csm_internal_os_lock_file(life, 0, 0) != ACQ_OK) {
+            csm_internal_os_close_file(&life);
+            csm_internal_os_close_file(&init);
             return CSM_MASSDATA_ERR_IO;
         }
     } else if (ar == ACQ_BUSY) {
-        if (os_lock_file(life, 0, 0) != ACQ_OK) {
-            os_close_file(&life);
-            os_close_file(&init);
+        if (csm_internal_os_lock_file(life, 0, 0) != ACQ_OK) {
+            csm_internal_os_close_file(&life);
+            csm_internal_os_close_file(&init);
             return CSM_MASSDATA_ERR_IO;
         }
     } else {
-        os_close_file(&life);
-        os_close_file(&init);
+        csm_internal_os_close_file(&life);
+        csm_internal_os_close_file(&init);
         return CSM_MASSDATA_ERR_IO;
     }
-    os_close_file(&init);
+    csm_internal_os_close_file(&init);
     g_ctx.life = life;
     return CSM_MASSDATA_OK;
 }
 
-static csm_massdata_status_t attach_arena(void)
+static csm_massdata_status_t csm_internal_attach_arena(void)
 {
     static int exit_handler_registered = 0;
     char name[CSM_ARENA_NAME_MAX];
@@ -1944,69 +1944,69 @@ static csm_massdata_status_t attach_arena(void)
     if (g_ctx.keep_name) {
         memcpy(name, g_ctx.name, sizeof(name));
     } else {
-        int arena_set = os_getenv("CSM_MASSDATA_ARENA", name, sizeof(name));
+        int arena_set = csm_internal_os_getenv("CSM_MASSDATA_ARENA", name, sizeof(name));
         if (arena_set < 0) {
             return CSM_MASSDATA_ERR_ARENA_NAME;
         }
         if (arena_set == 0) {
-            uint32_t scope = os_find_labview_pid();
+            uint32_t scope = csm_internal_os_find_labview_pid();
             if (scope != 0u) {
                 snprintf(name, sizeof(name), "labview-%lu", (unsigned long)scope);
             } else {
                 snprintf(name, sizeof(name), "process-%lu",
-                         (unsigned long)os_current_pid());
+                         (unsigned long)csm_internal_os_current_pid());
             }
         }
     }
-    if (!arena_name_valid(name)) {
+    if (!csm_internal_arena_name_valid(name)) {
         return CSM_MASSDATA_ERR_ARENA_NAME;
     }
     strcpy(g_ctx.name, name);
     g_ctx.default_capacity = CSM_MASSDATA_DEFAULT_CACHE_SIZE;
-    if (!build_paths(name, &g_ctx.paths)) {
+    if (!csm_internal_build_paths(name, &g_ctx.paths)) {
         return CSM_MASSDATA_ERR_IO;
     }
     for (attempt = 1;; attempt++) {
-        st = attach_once();
+        st = csm_internal_attach_once();
         if (st != CSM_ATTACH_RETRY) {
             break;
         }
         if (attempt >= CSM_ATTACH_ATTEMPTS) {
             return CSM_MASSDATA_ERR_IO;
         }
-        os_sleep_ms(attempt < 10 ? 1u : 10u);
+        csm_internal_os_sleep_ms(attempt < 10 ? 1u : 10u);
     }
     if (st != CSM_MASSDATA_OK) {
         return st;
     }
     g_ctx.keep_name = 0;
-    atomic_store_u32(&g_ctx.attached, 1u);
-    os_pin_library();
+    csm_internal_atomic_store_u32(&g_ctx.attached, 1u);
+    csm_internal_os_pin_library();
     if (!exit_handler_registered) {
         exit_handler_registered = 1;
-        atexit(detach_at_exit);
+        atexit(csm_internal_detach_at_exit);
     }
 #if !defined(_WIN32)
-    pthread_once(&g_fork_handlers_once, register_fork_handlers);
+    pthread_once(&g_fork_handlers_once, csm_internal_register_fork_handlers);
 #endif
     return CSM_MASSDATA_OK;
 }
 
-static csm_massdata_status_t ensure_attached(void)
+static csm_massdata_status_t csm_internal_ensure_attached(void)
 {
     csm_massdata_status_t st;
-    if (atomic_load_u32(&g_ctx.attached) != 0u) {
+    if (csm_internal_atomic_load_u32(&g_ctx.attached) != 0u) {
         return CSM_MASSDATA_OK;
     }
-    attach_guard_lock();
-    if (atomic_load_u32(&g_ctx.attached) == 0u) {
-        st = attach_arena();
+    csm_internal_attach_guard_lock();
+    if (csm_internal_atomic_load_u32(&g_ctx.attached) == 0u) {
+        st = csm_internal_attach_arena();
         if (st != CSM_MASSDATA_OK) {
-            attach_guard_unlock();
+            csm_internal_attach_guard_unlock();
             return st;
         }
     }
-    attach_guard_unlock();
+    csm_internal_attach_guard_unlock();
     return CSM_MASSDATA_OK;
 }
 
@@ -2019,16 +2019,16 @@ typedef struct access_guard_s {
     int exclusive;
 } access_guard_t;
 
-static int open_access_files(void)
+static int csm_internal_open_access_files(void)
 {
     if (g_access_file_open) {
         return 1;
     }
-    if (!os_open_file(g_ctx.paths.access, 1, &g_access_file)) {
+    if (!csm_internal_os_open_file(g_ctx.paths.access, 1, &g_access_file)) {
         return 0;
     }
-    if (!os_open_file(g_ctx.paths.gate, 1, &g_gate_file)) {
-        os_close_file(&g_access_file);
+    if (!csm_internal_os_open_file(g_ctx.paths.gate, 1, &g_gate_file)) {
+        csm_internal_os_close_file(&g_access_file);
         return 0;
     }
     g_access_file_open = 1;
@@ -2040,39 +2040,39 @@ static int open_access_files(void)
  * gate before taking or joining the process's shared access lock, so waiting writers are not
  * starved. All operations on the two handles run under access_guard.
  */
-static csm_massdata_status_t acquire_access(int exclusive, access_guard_t *g)
+static csm_massdata_status_t csm_internal_acquire_access(int exclusive, access_guard_t *g)
 {
     csm_acquire_result_t r;
     g->locked = 0;
     g->exclusive = exclusive;
     for (;;) {
-        access_guard_lock();
-        if (!open_access_files()) {
-            access_guard_unlock();
+        csm_internal_access_guard_lock();
+        if (!csm_internal_open_access_files()) {
+            csm_internal_access_guard_unlock();
             return CSM_MASSDATA_ERR_IO;
         }
         if (exclusive) {
-            if (os_lock_file(g_gate_file, 1, 0) != ACQ_OK) {
-                access_guard_unlock();
+            if (csm_internal_os_lock_file(g_gate_file, 1, 0) != ACQ_OK) {
+                csm_internal_access_guard_unlock();
                 return CSM_MASSDATA_ERR_IO;
             }
-            r = os_lock_file(g_access_file, 1, 0);
-            os_unlock_file(g_gate_file);
+            r = csm_internal_os_lock_file(g_access_file, 1, 0);
+            csm_internal_os_unlock_file(g_gate_file);
             if (r != ACQ_OK) {
-                access_guard_unlock();
+                csm_internal_access_guard_unlock();
                 return CSM_MASSDATA_ERR_IO;
             }
             break;
         }
         if (g_access_readers == 0u) {
-            if (os_lock_file(g_gate_file, 0, 0) != ACQ_OK) {
-                access_guard_unlock();
+            if (csm_internal_os_lock_file(g_gate_file, 0, 0) != ACQ_OK) {
+                csm_internal_access_guard_unlock();
                 return CSM_MASSDATA_ERR_IO;
             }
-            r = os_lock_file(g_access_file, 0, 0);
-            os_unlock_file(g_gate_file);
+            r = csm_internal_os_lock_file(g_access_file, 0, 0);
+            csm_internal_os_unlock_file(g_gate_file);
             if (r != ACQ_OK) {
-                access_guard_unlock();
+                csm_internal_access_guard_unlock();
                 return CSM_MASSDATA_ERR_IO;
             }
             g_access_draining = 0;
@@ -2080,40 +2080,40 @@ static csm_massdata_status_t acquire_access(int exclusive, access_guard_t *g)
             break;
         }
         if (!g_access_draining) {
-            r = os_lock_file(g_gate_file, 0, 1);
+            r = csm_internal_os_lock_file(g_gate_file, 0, 1);
             if (r == ACQ_OK) {
-                os_unlock_file(g_gate_file);
+                csm_internal_os_unlock_file(g_gate_file);
                 g_access_readers++;
                 break;
             }
             if (r != ACQ_BUSY) {
-                access_guard_unlock();
+                csm_internal_access_guard_unlock();
                 return CSM_MASSDATA_ERR_IO;
             }
             g_access_draining = 1;
         }
-        access_guard_unlock();
-        os_sleep_ms(1u);
+        csm_internal_access_guard_unlock();
+        csm_internal_os_sleep_ms(1u);
     }
     g->locked = 1;
-    access_guard_unlock();
+    csm_internal_access_guard_unlock();
     return CSM_MASSDATA_OK;
 }
 
-static void release_access(access_guard_t *g)
+static void csm_internal_release_access(access_guard_t *g)
 {
     if (g->locked) {
-        access_guard_lock();
+        csm_internal_access_guard_lock();
         if (g->exclusive) {
-            os_unlock_file(g_access_file);
+            csm_internal_os_unlock_file(g_access_file);
         } else if (g_access_readers > 0u) {
             g_access_readers--;
             if (g_access_readers == 0u) {
-                os_unlock_file(g_access_file);
+                csm_internal_os_unlock_file(g_access_file);
             }
         }
         g->locked = 0;
-        access_guard_unlock();
+        csm_internal_access_guard_unlock();
     }
 }
 
@@ -2127,43 +2127,43 @@ typedef struct control_map_s {
     int mapped;
 } control_map_t;
 
-static csm_massdata_status_t map_control(int create, control_map_t *m)
+static csm_massdata_status_t csm_internal_map_control(int create, control_map_t *m)
 {
     os_file_t file;
     uint64_t size = 0;
     int size_ok;
     m->mapped = 0;
-    cache_guard_lock();
+    csm_internal_cache_guard_lock();
     if (!g_ctrl_cache.valid) {
         void *view = NULL;
-        if (!os_open_file(g_ctx.paths.control, create, &file)) {
-            cache_guard_unlock();
+        if (!csm_internal_os_open_file(g_ctx.paths.control, create, &file)) {
+            csm_internal_cache_guard_unlock();
             return CSM_MASSDATA_ERR_IO;
         }
-        size_ok = os_file_size(file, &size);
+        size_ok = csm_internal_os_file_size(file, &size);
         if (!size_ok) {
-            os_close_file(&file);
-            cache_guard_unlock();
+            csm_internal_os_close_file(&file);
+            csm_internal_cache_guard_unlock();
             return CSM_MASSDATA_ERR_IO;
         }
         if (size < CSM_CONTROL_SIZE) {
             if (!create) {
-                os_close_file(&file);
-                cache_guard_unlock();
+                csm_internal_os_close_file(&file);
+                csm_internal_cache_guard_unlock();
                 return CSM_MASSDATA_ERR_IO;
             }
-            if (!os_set_file_size(file, CSM_CONTROL_SIZE)) {
-                os_close_file(&file);
-                cache_guard_unlock();
+            if (!csm_internal_os_set_file_size(file, CSM_CONTROL_SIZE)) {
+                csm_internal_os_close_file(&file);
+                csm_internal_cache_guard_unlock();
                 return CSM_MASSDATA_ERR_IO;
             }
         }
-        if (!os_map_file(file, CSM_CONTROL_SIZE, &view)) {
-            os_close_file(&file);
-            cache_guard_unlock();
+        if (!csm_internal_os_map_file(file, CSM_CONTROL_SIZE, &view)) {
+            csm_internal_os_close_file(&file);
+            csm_internal_cache_guard_unlock();
             return CSM_MASSDATA_ERR_IO;
         }
-        os_close_file(&file);
+        csm_internal_os_close_file(&file);
         if (size < CSM_CONTROL_SIZE) {
             memset(view, 0, CSM_CONTROL_SIZE);
         }
@@ -2174,18 +2174,18 @@ static csm_massdata_status_t map_control(int create, control_map_t *m)
     g_ctrl_cache.refs++;
     m->view = g_ctrl_cache.view;
     m->mapped = 1;
-    cache_guard_unlock();
+    csm_internal_cache_guard_unlock();
     return CSM_MASSDATA_OK;
 }
 
-static void unmap_control(control_map_t *m)
+static void csm_internal_unmap_control(control_map_t *m)
 {
     if (m->mapped) {
-        cache_guard_lock();
+        csm_internal_cache_guard_lock();
         if (g_ctrl_cache.refs > 0) {
             g_ctrl_cache.refs--;
         }
-        cache_guard_unlock();
+        csm_internal_cache_guard_unlock();
         m->mapped = 0;
     }
 }
@@ -2195,7 +2195,7 @@ typedef struct data_map_s {
     int mapped;
 } data_map_t;
 
-static csm_massdata_status_t map_data(const csm_header_t *h, data_map_t *m)
+static csm_massdata_status_t csm_internal_map_data(const csm_header_t *h, data_map_t *m)
 {
     char path[2048];
     os_file_t file;
@@ -2205,40 +2205,40 @@ static csm_massdata_status_t map_data(const csm_header_t *h, data_map_t *m)
     if (h->capacity > (uint64_t)SIZE_MAX) {
         return CSM_MASSDATA_ERR_CACHE_TOO_SMALL;
     }
-    cache_guard_lock();
+    csm_internal_cache_guard_lock();
     if (g_data_cache.valid && g_data_cache.generation == h->data_gen &&
         g_data_cache.length == h->capacity) {
         g_data_cache.refs++;
         m->view = g_data_cache.view;
         m->mapped = 1;
-        cache_guard_unlock();
+        csm_internal_cache_guard_unlock();
         return CSM_MASSDATA_OK;
     }
     if (g_data_cache.valid && g_data_cache.refs > 0) {
-        cache_guard_unlock();
+        csm_internal_cache_guard_unlock();
         return CSM_MASSDATA_ERR_IO;
     }
     if (g_data_cache.valid) {
-        os_unmap_file(g_data_cache.view, g_data_cache.length);
+        csm_internal_os_unmap_file(g_data_cache.view, g_data_cache.length);
         g_data_cache.valid = 0;
         g_data_cache.view = NULL;
     }
-    data_file_path(&g_ctx.paths, h->data_gen, path, sizeof(path));
-    if (!os_open_file(path, 0, &file)) {
-        cache_guard_unlock();
+    csm_internal_data_file_path(&g_ctx.paths, h->data_gen, path, sizeof(path));
+    if (!csm_internal_os_open_file(path, 0, &file)) {
+        csm_internal_cache_guard_unlock();
         return CSM_MASSDATA_ERR_IO;
     }
-    if (!os_file_size(file, &size) || size != h->capacity) {
-        os_close_file(&file);
-        cache_guard_unlock();
+    if (!csm_internal_os_file_size(file, &size) || size != h->capacity) {
+        csm_internal_os_close_file(&file);
+        csm_internal_cache_guard_unlock();
         return CSM_MASSDATA_ERR_IO;
     }
-    if (!os_map_file(file, h->capacity, &view)) {
-        os_close_file(&file);
-        cache_guard_unlock();
+    if (!csm_internal_os_map_file(file, h->capacity, &view)) {
+        csm_internal_os_close_file(&file);
+        csm_internal_cache_guard_unlock();
         return CSM_MASSDATA_ERR_IO;
     }
-    os_close_file(&file);
+    csm_internal_os_close_file(&file);
     g_data_cache.view = view;
     g_data_cache.generation = h->data_gen;
     g_data_cache.length = h->capacity;
@@ -2246,55 +2246,55 @@ static csm_massdata_status_t map_data(const csm_header_t *h, data_map_t *m)
     g_data_cache.refs = 1;
     m->view = view;
     m->mapped = 1;
-    cache_guard_unlock();
+    csm_internal_cache_guard_unlock();
     return CSM_MASSDATA_OK;
 }
 
-static void unmap_data(data_map_t *m)
+static void csm_internal_unmap_data(data_map_t *m)
 {
     if (m->mapped) {
-        cache_guard_lock();
+        csm_internal_cache_guard_lock();
         if (g_data_cache.refs > 0) {
             g_data_cache.refs--;
         }
-        cache_guard_unlock();
+        csm_internal_cache_guard_unlock();
         m->mapped = 0;
     }
 }
 
-static int data_cache_is_current(const csm_header_t *h)
+static int csm_internal_data_cache_is_current(const csm_header_t *h)
 {
     int current;
-    cache_guard_lock();
+    csm_internal_cache_guard_lock();
     current = g_data_cache.valid && g_data_cache.generation == h->data_gen &&
               g_data_cache.length == h->capacity;
-    cache_guard_unlock();
+    csm_internal_cache_guard_unlock();
     return current;
 }
 
-static void evict_data_cache(void)
+static void csm_internal_evict_data_cache(void)
 {
-    cache_guard_lock();
+    csm_internal_cache_guard_lock();
     if (g_data_cache.valid && g_data_cache.refs == 0) {
-        os_unmap_file(g_data_cache.view, g_data_cache.length);
+        csm_internal_os_unmap_file(g_data_cache.view, g_data_cache.length);
         g_data_cache.view = NULL;
         g_data_cache.valid = 0;
     }
-    cache_guard_unlock();
+    csm_internal_cache_guard_unlock();
 }
 
-static int data_file_is_valid(const csm_header_t *h)
+static int csm_internal_data_file_is_valid(const csm_header_t *h)
 {
     char path[2048];
     os_file_t f;
     uint64_t size = 0;
     int ok;
-    data_file_path(&g_ctx.paths, h->data_gen, path, sizeof(path));
-    if (!os_open_file(path, 0, &f)) {
+    csm_internal_data_file_path(&g_ctx.paths, h->data_gen, path, sizeof(path));
+    if (!csm_internal_os_open_file(path, 0, &f)) {
         return 0;
     }
-    ok = os_file_size(f, &size) && size == h->capacity;
-    os_close_file(&f);
+    ok = csm_internal_os_file_size(f, &size) && size == h->capacity;
+    csm_internal_os_close_file(&f);
     return ok;
 }
 
@@ -2302,44 +2302,44 @@ static int data_file_is_valid(const csm_header_t *h)
 /*  Recovery                                                                */
 /* ------------------------------------------------------------------------- */
 
-static csm_massdata_status_t recover_exclusive(control_map_t *ctrl, csm_header_t *out)
+static csm_massdata_status_t csm_internal_recover_exclusive(control_map_t *ctrl, csm_header_t *out)
 {
     csm_header_t h = {0};
     uint32_t source_slot = 1u;
     int active_ok = 0;
     csm_massdata_status_t unsupported = CSM_MASSDATA_OK;
-    int have = load_best_header(ctrl->view, &h, &source_slot, &active_ok, &unsupported);
+    int have = csm_internal_load_best_header(ctrl->view, &h, &source_slot, &active_ok, &unsupported);
     (void)source_slot;
     if (!have && unsupported != CSM_MASSDATA_OK) {
         return unsupported;
     }
     if (!have) {
         char data_path[2048];
-        uint64_t instance = make_instance_id();
-        uint64_t gen = splitmix64(instance) & 0x7FFFFFFFFFFFFFFFull;
+        uint64_t instance = csm_internal_make_instance_id();
+        uint64_t gen = csm_internal_splitmix64(instance) & 0x7FFFFFFFFFFFFFFFull;
         os_file_t df;
         if (gen == 0u) {
             gen = 1u;
         }
-        data_file_path(&g_ctx.paths, gen, data_path, sizeof(data_path));
-        if (!os_open_file(data_path, 1, &df)) {
+        csm_internal_data_file_path(&g_ctx.paths, gen, data_path, sizeof(data_path));
+        if (!csm_internal_os_open_file(data_path, 1, &df)) {
             return CSM_MASSDATA_ERR_IO;
         }
-        if (!os_set_file_size(df, g_ctx.default_capacity)) {
-            os_close_file(&df);
+        if (!csm_internal_os_set_file_size(df, g_ctx.default_capacity)) {
+            csm_internal_os_close_file(&df);
             return CSM_MASSDATA_ERR_IO;
         }
-        os_close_file(&df);
+        csm_internal_os_close_file(&df);
         memset(ctrl->view, 0, CSM_CONTROL_SIZE);
-        fill_header(&h, g_ctx.name, gen, (uint64_t)g_ctx.default_capacity, instance);
-        header_seal(&h);
-        slot_write(ctrl->view, 0u, &h);
-        memory_barrier();
-        atomic_store_u32((unsigned char *)ctrl->view + CSM_ACTIVE_OFFSET, 0u);
+        csm_internal_fill_header(&h, g_ctx.name, gen, (uint64_t)g_ctx.default_capacity, instance);
+        csm_internal_header_seal(&h);
+        csm_internal_slot_write(ctrl->view, 0u, &h);
+        csm_internal_memory_barrier();
+        csm_internal_atomic_store_u32((unsigned char *)ctrl->view + CSM_ACTIVE_OFFSET, 0u);
         *out = h;
         return CSM_MASSDATA_OK;
     }
-    if (active_ok && h.state == 0u && data_file_is_valid(&h)) {
+    if (active_ok && h.state == 0u && csm_internal_data_file_is_valid(&h)) {
         *out = h;
         return CSM_MASSDATA_OK;
     }
@@ -2365,7 +2365,7 @@ static csm_massdata_status_t recover_exclusive(control_map_t *ctrl, csm_header_t
             }
             pending_floor = pending_end > capacity ? pending_end - capacity : 0u;
         }
-        data_valid = data_file_is_valid(&h);
+        data_valid = csm_internal_data_file_is_valid(&h);
         if (!data_valid) {
             char data_path[2048];
             os_file_t df;
@@ -2373,15 +2373,15 @@ static csm_massdata_status_t recover_exclusive(control_map_t *ctrl, csm_header_t
             while (gen == 0u) {
                 gen++;
             }
-            data_file_path(&g_ctx.paths, gen, data_path, sizeof(data_path));
-            if (!os_open_file(data_path, 1, &df)) {
+            csm_internal_data_file_path(&g_ctx.paths, gen, data_path, sizeof(data_path));
+            if (!csm_internal_os_open_file(data_path, 1, &df)) {
                 return CSM_MASSDATA_ERR_IO;
             }
-            if (!os_set_file_size(df, capacity)) {
-                os_close_file(&df);
+            if (!csm_internal_os_set_file_size(df, capacity)) {
+                csm_internal_os_close_file(&df);
                 return CSM_MASSDATA_ERR_IO;
             }
-            os_close_file(&df);
+            csm_internal_os_close_file(&df);
         }
         h.state = 0u;
         h.data_gen = gen;
@@ -2401,29 +2401,29 @@ static csm_massdata_status_t recover_exclusive(control_map_t *ctrl, csm_header_t
         h.magic = CSM_ARENA_MAGIC;
         h.version = CSM_MASSDATA_ABI_VERSION;
         memcpy(h.name, g_ctx.name, strlen(g_ctx.name) + 1u);
-        publish_header(ctrl->view, &h);
+        csm_internal_publish_header(ctrl->view, &h);
         *out = h;
         return CSM_MASSDATA_OK;
     }
 }
 
-static csm_massdata_status_t ensure_clean_exclusive(control_map_t *ctrl, csm_header_t *h)
+static csm_massdata_status_t csm_internal_ensure_clean_exclusive(control_map_t *ctrl, csm_header_t *h)
 {
     csm_massdata_status_t st;
     csm_header_t tmp;
     uint32_t slot = 0;
-    st = map_control(1, ctrl);
+    st = csm_internal_map_control(1, ctrl);
     if (st != CSM_MASSDATA_OK) {
         return st;
     }
-    if (load_active_header(ctrl->view, &tmp, &slot) && tmp.state == 0u &&
-        (data_cache_is_current(&tmp) || data_file_is_valid(&tmp))) {
+    if (csm_internal_load_active_header(ctrl->view, &tmp, &slot) && tmp.state == 0u &&
+        (csm_internal_data_cache_is_current(&tmp) || csm_internal_data_file_is_valid(&tmp))) {
         *h = tmp;
         return CSM_MASSDATA_OK;
     }
-    st = recover_exclusive(ctrl, h);
+    st = csm_internal_recover_exclusive(ctrl, h);
     if (st != CSM_MASSDATA_OK) {
-        unmap_control(ctrl);
+        csm_internal_unmap_control(ctrl);
     }
     return st;
 }
@@ -2432,7 +2432,7 @@ static csm_massdata_status_t ensure_clean_exclusive(control_map_t *ctrl, csm_hea
 /*  Public operations                                                       */
 /* ------------------------------------------------------------------------- */
 
-static csm_massdata_status_t encode_data(const void *data,
+static csm_massdata_status_t csm_internal_encode_data(const void *data,
                                          size_t data_size,
                                          const char *data_type,
                                          char *argument,
@@ -2468,41 +2468,41 @@ static csm_massdata_status_t encode_data(const void *data,
             return CSM_MASSDATA_ERR_INVALID_ARG;
         }
     }
-    st = ensure_attached();
+    st = csm_internal_ensure_attached();
     if (st != CSM_MASSDATA_OK) {
         return st;
     }
-    local_write_lock();
-    st = acquire_access(1, &guard);
+    csm_internal_local_write_lock();
+    st = csm_internal_acquire_access(1, &guard);
     if (st != CSM_MASSDATA_OK) {
-        local_write_unlock();
+        csm_internal_local_write_unlock();
         return st;
     }
-    st = ensure_clean_exclusive(&ctrl, &h);
+    st = csm_internal_ensure_clean_exclusive(&ctrl, &h);
     if (st != CSM_MASSDATA_OK) {
-        release_access(&guard);
-        local_write_unlock();
+        csm_internal_release_access(&guard);
+        csm_internal_local_write_unlock();
         return st;
     }
     if ((uint64_t)data_size > h.capacity) {
-        unmap_control(&ctrl);
-        release_access(&guard);
-        local_write_unlock();
+        csm_internal_unmap_control(&ctrl);
+        csm_internal_release_access(&guard);
+        csm_internal_local_write_unlock();
         return CSM_MASSDATA_ERR_CACHE_TOO_SMALL;
     }
-    st = map_data(&h, &data_map);
+    st = csm_internal_map_data(&h, &data_map);
     if (st != CSM_MASSDATA_OK) {
-        unmap_control(&ctrl);
-        release_access(&guard);
-        local_write_unlock();
+        csm_internal_unmap_control(&ctrl);
+        csm_internal_release_access(&guard);
+        csm_internal_local_write_unlock();
         return st;
     }
     start = h.write_total;
     if (data_size > 0u && start > UINT64_MAX - (uint64_t)data_size) {
-        unmap_data(&data_map);
-        unmap_control(&ctrl);
-        release_access(&guard);
-        local_write_unlock();
+        csm_internal_unmap_data(&data_map);
+        csm_internal_unmap_control(&ctrl);
+        csm_internal_release_access(&guard);
+        csm_internal_local_write_unlock();
         return CSM_MASSDATA_ERR_NO_MEMORY;
     }
     if (data_type != NULL) {
@@ -2516,10 +2516,10 @@ static csm_massdata_status_t encode_data(const void *data,
     }
     if (written < 0 || (size_t)written >= sizeof(local_arg) ||
         (size_t)written >= argument_cap) {
-        unmap_data(&data_map);
-        unmap_control(&ctrl);
-        release_access(&guard);
-        local_write_unlock();
+        csm_internal_unmap_data(&data_map);
+        csm_internal_unmap_control(&ctrl);
+        csm_internal_release_access(&guard);
+        csm_internal_local_write_unlock();
         return CSM_MASSDATA_ERR_BUFFER_TOO_SMALL;
     }
     pending = h;
@@ -2527,8 +2527,8 @@ static csm_massdata_status_t encode_data(const void *data,
     pending.seq++;
     pending.pending_start = start;
     pending.pending_size = (uint64_t)data_size;
-    publish_header(ctrl.view, &pending);
-    memory_barrier();
+    csm_internal_publish_header(ctrl.view, &pending);
+    csm_internal_memory_barrier();
     if (data_size > 0u) {
         offset = (size_t)(start % h.capacity);
         first_run = (size_t)h.capacity - offset;
@@ -2539,7 +2539,7 @@ static csm_massdata_status_t encode_data(const void *data,
             memcpy(data_map.view, (const unsigned char *)data + first_run, data_size - first_run);
         }
     }
-    memory_barrier();
+    csm_internal_memory_barrier();
     new_total = start + (uint64_t)data_size;
     new_floor = new_total > h.capacity ? new_total - h.capacity : 0u;
     if (new_floor < h.floor) {
@@ -2554,11 +2554,11 @@ static csm_massdata_status_t encode_data(const void *data,
     committed.pending_size = 0u;
     committed.last_write_start = start;
     committed.last_write_size = (uint64_t)data_size;
-    publish_header(ctrl.view, &committed);
-    unmap_data(&data_map);
-    unmap_control(&ctrl);
-    release_access(&guard);
-    local_write_unlock();
+    csm_internal_publish_header(ctrl.view, &committed);
+    csm_internal_unmap_data(&data_map);
+    csm_internal_unmap_control(&ctrl);
+    csm_internal_release_access(&guard);
+    csm_internal_local_write_unlock();
     memcpy(argument, local_arg, (size_t)written + 1u);
     return CSM_MASSDATA_OK;
 }
@@ -2579,53 +2579,53 @@ csm_massdata_status_t CSM_ConfigMassDataParameterCacheSize(size_t size)
     if (size == 0u || (uint64_t)size > CSM_MAX_CAPACITY) {
         return CSM_MASSDATA_ERR_INVALID_ARG;
     }
-    st = ensure_attached();
+    st = csm_internal_ensure_attached();
     if (st != CSM_MASSDATA_OK) {
         return st;
     }
-    local_write_lock();
-    st = acquire_access(1, &guard);
+    csm_internal_local_write_lock();
+    st = csm_internal_acquire_access(1, &guard);
     if (st != CSM_MASSDATA_OK) {
-        local_write_unlock();
+        csm_internal_local_write_unlock();
         return st;
     }
-    st = ensure_clean_exclusive(&ctrl, &h);
+    st = csm_internal_ensure_clean_exclusive(&ctrl, &h);
     if (st != CSM_MASSDATA_OK) {
-        release_access(&guard);
-        local_write_unlock();
+        csm_internal_release_access(&guard);
+        csm_internal_local_write_unlock();
         return st;
     }
     if ((uint64_t)size == h.capacity) {
-        unmap_control(&ctrl);
-        release_access(&guard);
-        local_write_unlock();
+        csm_internal_unmap_control(&ctrl);
+        csm_internal_release_access(&guard);
+        csm_internal_local_write_unlock();
         return CSM_MASSDATA_OK;
     }
     if (h.write_total == UINT64_MAX) {
-        unmap_control(&ctrl);
-        release_access(&guard);
-        local_write_unlock();
+        csm_internal_unmap_control(&ctrl);
+        csm_internal_release_access(&guard);
+        csm_internal_local_write_unlock();
         return CSM_MASSDATA_ERR_NO_MEMORY;
     }
     gen = h.data_gen + 1u;
     if (gen == 0u) {
         gen = 1u;
     }
-    data_file_path(&g_ctx.paths, gen, data_path, sizeof(data_path));
-    if (!os_open_file(data_path, 1, &df)) {
-        unmap_control(&ctrl);
-        release_access(&guard);
-        local_write_unlock();
+    csm_internal_data_file_path(&g_ctx.paths, gen, data_path, sizeof(data_path));
+    if (!csm_internal_os_open_file(data_path, 1, &df)) {
+        csm_internal_unmap_control(&ctrl);
+        csm_internal_release_access(&guard);
+        csm_internal_local_write_unlock();
         return CSM_MASSDATA_ERR_IO;
     }
-    if (!os_set_file_size(df, (uint64_t)size)) {
-        os_close_file(&df);
-        unmap_control(&ctrl);
-        release_access(&guard);
-        local_write_unlock();
+    if (!csm_internal_os_set_file_size(df, (uint64_t)size)) {
+        csm_internal_os_close_file(&df);
+        csm_internal_unmap_control(&ctrl);
+        csm_internal_release_access(&guard);
+        csm_internal_local_write_unlock();
         return CSM_MASSDATA_ERR_NO_MEMORY;
     }
-    os_close_file(&df);
+    csm_internal_os_close_file(&df);
     old_gen = h.data_gen;
     floor = h.write_total + 1u;
     next = h;
@@ -2641,17 +2641,17 @@ csm_massdata_status_t CSM_ConfigMassDataParameterCacheSize(size_t size)
     next.last_write_start = 0u;
     next.last_write_size = 0u;
     next.state = 0u;
-    publish_header(ctrl.view, &next);
-    record_read_local(0u, 0u);
-    evict_data_cache();
+    csm_internal_publish_header(ctrl.view, &next);
+    csm_internal_record_read_local(0u, 0u);
+    csm_internal_evict_data_cache();
     if (old_gen != gen) {
         char old_path[2048];
-        data_file_path(&g_ctx.paths, old_gen, old_path, sizeof(old_path));
-        os_delete_file(old_path);
+        csm_internal_data_file_path(&g_ctx.paths, old_gen, old_path, sizeof(old_path));
+        csm_internal_os_delete_file(old_path);
     }
-    unmap_control(&ctrl);
-    release_access(&guard);
-    local_write_unlock();
+    csm_internal_unmap_control(&ctrl);
+    csm_internal_release_access(&guard);
+    csm_internal_local_write_unlock();
     return CSM_MASSDATA_OK;
 }
 
@@ -2660,7 +2660,7 @@ csm_massdata_status_t CSM_ConvertMassDataToArgument(const void *data,
                                                     char *argument,
                                                     size_t argument_cap)
 {
-    return encode_data(data, data_size, NULL, argument, argument_cap);
+    return csm_internal_encode_data(data, data_size, NULL, argument, argument_cap);
 }
 
 csm_massdata_status_t CSM_ConvertMassDataToArgumentWithDataType(const void *data,
@@ -2672,7 +2672,7 @@ csm_massdata_status_t CSM_ConvertMassDataToArgumentWithDataType(const void *data
     if (data_type == NULL) {
         return CSM_MASSDATA_ERR_INVALID_ARG;
     }
-    return encode_data(data, data_size, data_type, argument, argument_cap);
+    return csm_internal_encode_data(data, data_size, data_type, argument, argument_cap);
 }
 
 csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
@@ -2693,7 +2693,7 @@ csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
     if (data_size_out == NULL) {
         return CSM_MASSDATA_ERR_INVALID_ARG;
     }
-    st = parse_argument(argument, &start, &size, NULL, 0u);
+    st = csm_internal_parse_argument(argument, &start, &size, NULL, 0u);
     if (st != CSM_MASSDATA_OK) {
         return st;
     }
@@ -2707,74 +2707,74 @@ csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
     if (size > (uint64_t)data_cap) {
         return CSM_MASSDATA_ERR_BUFFER_TOO_SMALL;
     }
-    st = ensure_attached();
+    st = csm_internal_ensure_attached();
     if (st != CSM_MASSDATA_OK) {
         return st;
     }
     for (;;) {
         int exclusive = recovered_exclusive;
         if (!exclusive) {
-            local_read_lock();
-            st = acquire_access(0, &guard);
+            csm_internal_local_read_lock();
+            st = csm_internal_acquire_access(0, &guard);
             if (st != CSM_MASSDATA_OK) {
-                local_read_unlock();
+                csm_internal_local_read_unlock();
                 return st;
             }
-            st = map_control(0, &ctrl);
+            st = csm_internal_map_control(0, &ctrl);
             if (st == CSM_MASSDATA_OK &&
-                (!load_active_header(ctrl.view, &h, NULL) || h.state != 0u)) {
-                unmap_control(&ctrl);
+                (!csm_internal_load_active_header(ctrl.view, &h, NULL) || h.state != 0u)) {
+                csm_internal_unmap_control(&ctrl);
                 st = CSM_MASSDATA_ERR_OVERWRITTEN;
             }
             if (st == CSM_MASSDATA_OK) {
-                map_status = map_data(&h, &data_map);
+                map_status = csm_internal_map_data(&h, &data_map);
                 if (map_status == CSM_MASSDATA_ERR_CACHE_TOO_SMALL) {
-                    unmap_control(&ctrl);
-                    release_access(&guard);
-                    local_read_unlock();
+                    csm_internal_unmap_control(&ctrl);
+                    csm_internal_release_access(&guard);
+                    csm_internal_local_read_unlock();
                     return map_status;
                 }
             }
             if (st != CSM_MASSDATA_OK || map_status != CSM_MASSDATA_OK) {
                 if (st == CSM_MASSDATA_OK) {
-                    unmap_control(&ctrl);
+                    csm_internal_unmap_control(&ctrl);
                 }
-                release_access(&guard);
-                local_read_unlock();
+                csm_internal_release_access(&guard);
+                csm_internal_local_read_unlock();
                 recovered_exclusive = 1;
                 continue;
             }
         } else {
-            local_write_lock();
-            st = acquire_access(1, &guard);
+            csm_internal_local_write_lock();
+            st = csm_internal_acquire_access(1, &guard);
             if (st != CSM_MASSDATA_OK) {
-                local_write_unlock();
+                csm_internal_local_write_unlock();
                 return st;
             }
-            st = ensure_clean_exclusive(&ctrl, &h);
+            st = csm_internal_ensure_clean_exclusive(&ctrl, &h);
             if (st != CSM_MASSDATA_OK) {
-                release_access(&guard);
-                local_write_unlock();
+                csm_internal_release_access(&guard);
+                csm_internal_local_write_unlock();
                 return st;
             }
-            map_status = map_data(&h, &data_map);
+            map_status = csm_internal_map_data(&h, &data_map);
             if (map_status != CSM_MASSDATA_OK) {
-                unmap_control(&ctrl);
-                release_access(&guard);
-                local_write_unlock();
+                csm_internal_unmap_control(&ctrl);
+                csm_internal_release_access(&guard);
+                csm_internal_local_write_unlock();
                 return map_status;
             }
         }
         if (size > h.capacity || start < h.floor || start > h.write_total ||
             (size > 0u && start > UINT64_MAX - size) ||
             start + size > h.write_total) {
-            unmap_data(&data_map);
-            unmap_control(&ctrl);
-            release_access(&guard);
+            csm_internal_unmap_data(&data_map);
+            csm_internal_unmap_control(&ctrl);
+            csm_internal_release_access(&guard);
             if (exclusive) {
-                local_write_unlock();
+                csm_internal_local_write_unlock();
             } else {
-                local_read_unlock();
+                csm_internal_local_read_unlock();
             }
             return CSM_MASSDATA_ERR_OVERWRITTEN;
         }
@@ -2789,14 +2789,14 @@ csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
                        data_map.view, (size_t)size - first_run);
             }
         }
-        record_read_local(start, size);
-        unmap_data(&data_map);
-        unmap_control(&ctrl);
-        release_access(&guard);
+        csm_internal_record_read_local(start, size);
+        csm_internal_unmap_data(&data_map);
+        csm_internal_unmap_control(&ctrl);
+        csm_internal_release_access(&guard);
         if (exclusive) {
-            local_write_unlock();
+            csm_internal_local_write_unlock();
         } else {
-            local_read_unlock();
+            csm_internal_local_read_unlock();
         }
         break;
     }
@@ -2816,72 +2816,72 @@ csm_massdata_status_t CSM_MassDataResolveArgument(const char *argument, size_t *
     if (data_size_out == NULL) {
         return CSM_MASSDATA_ERR_INVALID_ARG;
     }
-    st = parse_argument(argument, &start, &size, NULL, 0u);
+    st = csm_internal_parse_argument(argument, &start, &size, NULL, 0u);
     if (st != CSM_MASSDATA_OK) {
         return st;
     }
     if (size > (uint64_t)SIZE_MAX) {
         return CSM_MASSDATA_ERR_PARSE;
     }
-    st = ensure_attached();
+    st = csm_internal_ensure_attached();
     if (st != CSM_MASSDATA_OK) {
         return st;
     }
     for (attempt = 0; attempt < 2; attempt++) {
         int exclusive = attempt != 0;
         if (exclusive) {
-            local_write_lock();
+            csm_internal_local_write_lock();
         } else {
-            local_read_lock();
+            csm_internal_local_read_lock();
         }
-        st = acquire_access(exclusive ? 1 : 0, &guard);
+        st = csm_internal_acquire_access(exclusive ? 1 : 0, &guard);
         if (st != CSM_MASSDATA_OK) {
             if (exclusive) {
-                local_write_unlock();
+                csm_internal_local_write_unlock();
             } else {
-                local_read_unlock();
+                csm_internal_local_read_unlock();
             }
             return st;
         }
         if (exclusive) {
-            st = ensure_clean_exclusive(&ctrl, &h);
+            st = csm_internal_ensure_clean_exclusive(&ctrl, &h);
             if (st != CSM_MASSDATA_OK) {
-                release_access(&guard);
-                local_write_unlock();
+                csm_internal_release_access(&guard);
+                csm_internal_local_write_unlock();
                 return st;
             }
         } else {
-            st = map_control(0, &ctrl);
+            st = csm_internal_map_control(0, &ctrl);
             if (st != CSM_MASSDATA_OK) {
-                release_access(&guard);
-                local_read_unlock();
+                csm_internal_release_access(&guard);
+                csm_internal_local_read_unlock();
                 continue;
             }
-            if (!load_active_header(ctrl.view, &h, NULL) || h.state != 0u) {
-                unmap_control(&ctrl);
-                release_access(&guard);
-                local_read_unlock();
+            if (!csm_internal_load_active_header(ctrl.view, &h, NULL) || h.state != 0u) {
+                csm_internal_unmap_control(&ctrl);
+                csm_internal_release_access(&guard);
+                csm_internal_local_read_unlock();
                 continue;
             }
         }
         if (size > h.capacity || start < h.floor || start > h.write_total ||
             (size > 0u && start > UINT64_MAX - size) || start + size > h.write_total) {
-            unmap_control(&ctrl);
-            release_access(&guard);
+            csm_internal_unmap_control(&ctrl);
+            csm_internal_release_access(&guard);
             if (exclusive) {
-                local_write_unlock();
+                csm_internal_local_write_unlock();
             } else {
-                local_read_unlock();
+                csm_internal_local_read_unlock();
             }
             return CSM_MASSDATA_ERR_OVERWRITTEN;
         }
         *data_size_out = (size_t)size;
-        unmap_control(&ctrl);
-        release_access(&guard);
+        csm_internal_unmap_control(&ctrl);
+        csm_internal_release_access(&guard);
         if (exclusive) {
-            local_write_unlock();
+            csm_internal_local_write_unlock();
         } else {
-            local_read_unlock();
+            csm_internal_local_read_unlock();
         }
         return CSM_MASSDATA_OK;
     }
@@ -2900,7 +2900,7 @@ csm_massdata_status_t CSM_MassDataDataTypeString(const char *argument,
     if (argument == NULL || data_type == NULL || data_type_cap == 0u) {
         return CSM_MASSDATA_ERR_INVALID_ARG;
     }
-    st = parse_argument(argument, &start, &size, data_type, data_type_cap);
+    st = csm_internal_parse_argument(argument, &start, &size, data_type, data_type_cap);
     if (st != CSM_MASSDATA_OK) {
         return st;
     }
@@ -2922,30 +2922,30 @@ csm_massdata_status_t CSM_MassDataParameterStatus(csm_massdata_operation_t *acti
     control_map_t ctrl;
     csm_header_t h;
     csm_massdata_status_t st;
-    st = ensure_attached();
+    st = csm_internal_ensure_attached();
     if (st != CSM_MASSDATA_OK) {
         return st;
     }
-    local_read_lock();
-    st = acquire_access(0, &guard);
+    csm_internal_local_read_lock();
+    st = csm_internal_acquire_access(0, &guard);
     if (st != CSM_MASSDATA_OK) {
-        local_read_unlock();
+        csm_internal_local_read_unlock();
         return st;
     }
-    if (map_control(0, &ctrl) != CSM_MASSDATA_OK ||
-        !load_active_header(ctrl.view, &h, NULL) || h.state != 0u) {
+    if (csm_internal_map_control(0, &ctrl) != CSM_MASSDATA_OK ||
+        !csm_internal_load_active_header(ctrl.view, &h, NULL) || h.state != 0u) {
         if (ctrl.mapped) {
-            unmap_control(&ctrl);
+            csm_internal_unmap_control(&ctrl);
         }
-        release_access(&guard);
-        local_read_unlock();
-        local_write_lock();
-        st = acquire_access(1, &guard);
+        csm_internal_release_access(&guard);
+        csm_internal_local_read_unlock();
+        csm_internal_local_write_lock();
+        st = csm_internal_acquire_access(1, &guard);
         if (st == CSM_MASSDATA_OK) {
-            st = ensure_clean_exclusive(&ctrl, &h);
+            st = csm_internal_ensure_clean_exclusive(&ctrl, &h);
             if (st == CSM_MASSDATA_OK) {
                 if (active_read != NULL) {
-                    copy_read_status(active_read);
+                    csm_internal_copy_read_status(active_read);
                 }
                 if (active_write != NULL) {
                     active_write->start = h.last_write_start;
@@ -2954,15 +2954,15 @@ csm_massdata_status_t CSM_MassDataParameterStatus(csm_massdata_operation_t *acti
                 if (cache_size != NULL) {
                     *cache_size = (size_t)h.capacity;
                 }
-                unmap_control(&ctrl);
+                csm_internal_unmap_control(&ctrl);
             }
-            release_access(&guard);
+            csm_internal_release_access(&guard);
         }
-        local_write_unlock();
+        csm_internal_local_write_unlock();
         return st;
     }
     if (active_read != NULL) {
-        copy_read_status(active_read);
+        csm_internal_copy_read_status(active_read);
     }
     if (active_write != NULL) {
         active_write->start = h.last_write_start;
@@ -2971,9 +2971,9 @@ csm_massdata_status_t CSM_MassDataParameterStatus(csm_massdata_operation_t *acti
     if (cache_size != NULL) {
         *cache_size = (size_t)h.capacity;
     }
-    unmap_control(&ctrl);
-    release_access(&guard);
-    local_read_unlock();
+    csm_internal_unmap_control(&ctrl);
+    csm_internal_release_access(&guard);
+    csm_internal_local_read_unlock();
     return CSM_MASSDATA_OK;
 }
 
@@ -2986,18 +2986,18 @@ csm_massdata_status_t CSM_MassDataGetArenaInfo(uint64_t *capacity,
     access_guard_t guard;
     control_map_t ctrl;
     csm_header_t h;
-    csm_massdata_status_t st = ensure_attached();
+    csm_massdata_status_t st = csm_internal_ensure_attached();
     if (st != CSM_MASSDATA_OK) {
         return st;
     }
-    local_read_lock();
-    st = acquire_access(0, &guard);
+    csm_internal_local_read_lock();
+    st = csm_internal_acquire_access(0, &guard);
     if (st != CSM_MASSDATA_OK) {
-        local_read_unlock();
+        csm_internal_local_read_unlock();
         return st;
     }
-    st = map_control(0, &ctrl);
-    if (st == CSM_MASSDATA_OK && load_active_header(ctrl.view, &h, NULL) && h.state == 0u) {
+    st = csm_internal_map_control(0, &ctrl);
+    if (st == CSM_MASSDATA_OK && csm_internal_load_active_header(ctrl.view, &h, NULL) && h.state == 0u) {
         if (capacity != NULL) {
             *capacity = h.capacity;
         }
@@ -3013,20 +3013,20 @@ csm_massdata_status_t CSM_MassDataGetArenaInfo(uint64_t *capacity,
         if (instance_id != NULL) {
             *instance_id = h.instance_id;
         }
-        unmap_control(&ctrl);
-        release_access(&guard);
-        local_read_unlock();
+        csm_internal_unmap_control(&ctrl);
+        csm_internal_release_access(&guard);
+        csm_internal_local_read_unlock();
         return CSM_MASSDATA_OK;
     }
     if (st == CSM_MASSDATA_OK) {
-        unmap_control(&ctrl);
+        csm_internal_unmap_control(&ctrl);
     }
-    release_access(&guard);
-    local_read_unlock();
-    local_write_lock();
-    st = acquire_access(1, &guard);
+    csm_internal_release_access(&guard);
+    csm_internal_local_read_unlock();
+    csm_internal_local_write_lock();
+    st = csm_internal_acquire_access(1, &guard);
     if (st == CSM_MASSDATA_OK) {
-        st = ensure_clean_exclusive(&ctrl, &h);
+        st = csm_internal_ensure_clean_exclusive(&ctrl, &h);
         if (st == CSM_MASSDATA_OK) {
             if (capacity != NULL) {
                 *capacity = h.capacity;
@@ -3043,11 +3043,11 @@ csm_massdata_status_t CSM_MassDataGetArenaInfo(uint64_t *capacity,
             if (instance_id != NULL) {
                 *instance_id = h.instance_id;
             }
-            unmap_control(&ctrl);
+            csm_internal_unmap_control(&ctrl);
         }
-        release_access(&guard);
+        csm_internal_release_access(&guard);
     }
-    local_write_unlock();
+    csm_internal_local_write_unlock();
     return st;
 }
 
