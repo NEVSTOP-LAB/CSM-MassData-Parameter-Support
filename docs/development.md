@@ -163,12 +163,13 @@ GitHub Actions 的 Core CI 已在 `ubuntu-latest`、`ubuntu-24.04-arm` 和 `wind
 - Python 与 C# 绑定读取失效的 256 MiB 参数时不再按 `Size` 预分配。
 - 原生功能库示例仅用 `addons/MassData-Parameter/lib/` 中的头文件和导入库构建。
 
+区域生命周期与锁的回归用例（含 `fork()` 子进程重新附加、子进程退出后父进程区域仍可被新参与者读取）也在 Core CI 的 Linux x64 与 Linux ARM64 job 中通过。
+
 不在本次范围或尚未验证：
 
 - FGV 和公开 VI 的替换由项目维护者完成，替换约束见 [labview.md](labview.md)。
 - Python Node 与 LabVIEW .NET 节点的实际加载未执行，只验证了对应的 Python 和 .NET 8 示例及跨进程共享。
 - 32 位 LabVIEW、32 位 Python 和 32 位 .NET 运行时未实际运行。
-- 区域生命周期与锁的修正（含 POSIX `fork()` 用例）只在 Windows 本机确认，Linux 上未确认。
 - Windows 删除退出前解除映射的差异只在不支持 POSIX 删除语义的文件系统（如旧版 Windows、SMB 共享）上可见，本机未复现。
 - 提权 LabVIEW 启动非提权子进程时的父进程识别未实际运行。
 - Linux RT 目标没有运行验证；`ubuntu-24.04-arm` 只覆盖 ARM64 Linux 用户态，不代表树莓派硬件、NI Linux RT、专有驱动或实时调度行为。
