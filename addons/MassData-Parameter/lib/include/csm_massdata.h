@@ -44,7 +44,8 @@ typedef struct csm_massdata_operation_s {
     int32_t total;
 } csm_massdata_operation_t;
 
-CSM_MASSDATA_API csm_massdata_status_t CSM_ConfigMassDataParameterCacheSize(int32_t size);
+CSM_MASSDATA_API csm_massdata_status_t CSM_ConfigMassDataParameterCacheSize(int32_t size,
+                                                                             int32_t reset);
 
 CSM_MASSDATA_API csm_massdata_status_t CSM_ConvertMassDataToArgument(const void *data,
                                                                       size_t data_size,

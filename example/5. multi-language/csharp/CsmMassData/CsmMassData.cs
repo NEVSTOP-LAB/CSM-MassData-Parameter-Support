@@ -150,7 +150,7 @@ public static class CsmMassData
     private static extern uint CSM_MassDataGetAbiVersion();
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern int CSM_ConfigMassDataParameterCacheSize(int size);
+    private static extern int CSM_ConfigMassDataParameterCacheSize(int size, int reset);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern unsafe int CSM_ConvertMassDataToArgument(
@@ -194,7 +194,7 @@ public static class CsmMassData
         out int cacheSize);
 
     /// <summary>配置共享区域容量，丢弃所有参与者当前使用的数据。</summary>
-    public static void ConfigMassDataParameterCacheSize(int size)
+    public static void ConfigMassDataParameterCacheSize(int size, bool reset = false)
     {
         EnsureAbiVersion();
         if (size <= 0)
@@ -204,7 +204,7 @@ public static class CsmMassData
                 $"缓冲区大小必须为正数，但收到 {size}。");
         }
 
-        ThrowIfError(CSM_ConfigMassDataParameterCacheSize(size));
+        ThrowIfError(CSM_ConfigMassDataParameterCacheSize(size, reset ? 1 : 0));
     }
 
     public static unsafe string ConvertMassDataToArgument(ReadOnlySpan<byte> data)

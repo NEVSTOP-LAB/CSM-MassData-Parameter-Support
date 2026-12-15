@@ -35,7 +35,7 @@ def arena_leaf(name: str) -> str:
 
 def load_core(library: str) -> ctypes.CDLL:
     core = ctypes.CDLL(library)
-    core.CSM_ConfigMassDataParameterCacheSize.argtypes = [ctypes.c_int32]
+    core.CSM_ConfigMassDataParameterCacheSize.argtypes = [ctypes.c_int32, ctypes.c_int32]
     core.CSM_ConfigMassDataParameterCacheSize.restype = ctypes.c_int
     core.CSM_ConvertMassDataToArgument.argtypes = [
         ctypes.c_void_p, ctypes.c_size_t, ctypes.c_char_p, ctypes.c_size_t]
@@ -82,7 +82,7 @@ def slot_seq(slot: bytearray) -> int:
 # --------------------------------------------------------------------------
 
 def child_config_status(library: str, expected: int) -> int:
-    status = load_core(library).CSM_ConfigMassDataParameterCacheSize(4096)
+    status = load_core(library).CSM_ConfigMassDataParameterCacheSize(4096, 0)
     if status != expected:
         print(f"status {status}, expected {expected}")
         return 1
@@ -91,7 +91,7 @@ def child_config_status(library: str, expected: int) -> int:
 
 def child_recovery(library: str) -> int:
     core = load_core(library)
-    if core.CSM_ConfigMassDataParameterCacheSize(4096) != 0:
+    if core.CSM_ConfigMassDataParameterCacheSize(4096, 0) != 0:
         return 2
     payloads = [bytes([index + 1]) * 1000 for index in range(3)]
     arguments = [write(core, payload) for payload in payloads]
@@ -116,7 +116,7 @@ def child_recovery(library: str) -> int:
 
 def child_control_seq(library: str) -> int:
     core = load_core(library)
-    if core.CSM_ConfigMassDataParameterCacheSize(4096) != 0:
+    if core.CSM_ConfigMassDataParameterCacheSize(4096, 0) != 0:
         return 2
     write(core, b"x" * 16)
     active, slots = read_slots()
@@ -130,7 +130,7 @@ def child_control_seq(library: str) -> int:
 
 def child_writer_latency(library: str, worker: str, directory: str) -> int:
     core = load_core(library)
-    if core.CSM_ConfigMassDataParameterCacheSize(1 << 20) != 0:
+    if core.CSM_ConfigMassDataParameterCacheSize(1 << 20, 0) != 0:
         return 2
     ready = pathlib.Path(directory) / "load.ready"
     load = subprocess.Popen([worker, "load", directory, "8", "8"])
@@ -160,7 +160,7 @@ def child_writer_latency(library: str, worker: str, directory: str) -> int:
 
 def child_fork(library: str) -> int:
     core = load_core(library)
-    if core.CSM_ConfigMassDataParameterCacheSize(4096) != 0:
+    if core.CSM_ConfigMassDataParameterCacheSize(4096, 0) != 0:
         return 2
     payload = b"fork-shared" * 8
     argument = write(core, payload)

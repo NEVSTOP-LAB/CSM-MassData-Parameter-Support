@@ -42,6 +42,32 @@ public class CsmMassDataTests
         Assert.AreEqual(1024UL, write.Total);
     }
 
+    /// <summary>测试：相同容量下的 reset 行为。</summary>
+    [TestMethod]
+    public void ConfigReset_ResetsSameCapacity()
+    {
+        Csm.MassData.CsmMassData.ConfigMassDataParameterCacheSize(1024, true);
+        byte[] payload = { 1, 2, 3 };
+        string arg = Csm.MassData.CsmMassData.ConvertMassDataToArgument(payload);
+        StringAssert.Contains(arg, "Start:0;Size:3");
+
+        Csm.MassData.CsmMassData.ConfigMassDataParameterCacheSize(1024, false);
+        CollectionAssert.AreEqual(payload, Csm.MassData.CsmMassData.ConvertArgumentToMassData(arg));
+
+        Csm.MassData.CsmMassData.ConfigMassDataParameterCacheSize(1024, true);
+        Csm.MassData.CsmMassData.MassDataParameterStatus(
+            out CsmMassDataOperation read,
+            out CsmMassDataOperation write,
+            out int cacheSize);
+        Assert.AreEqual(1024, cacheSize);
+        Assert.AreEqual(0UL, read.Size);
+        Assert.AreEqual(0UL, write.Size);
+        CollectionAssert.AreEqual(new byte[3], Csm.MassData.CsmMassData.ConvertArgumentToMassData(arg));
+        StringAssert.Contains(
+            Csm.MassData.CsmMassData.ConvertMassDataToArgument(new byte[] { 4, 5 }),
+            "Start:0;Size:2");
+    }
+
     /// <summary>测试：不带数据类型的编码 / 解码往返。</summary>
     [TestMethod]
     public void Roundtrip_Plain()

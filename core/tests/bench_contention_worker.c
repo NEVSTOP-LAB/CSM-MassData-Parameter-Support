@@ -205,7 +205,7 @@ static int run_init(const char *dir, const char *capacity_text, const char *size
         return 3;
     }
     fill_pattern(target, (size_t)size_u, TARGET_SEED);
-    st = CSM_ConfigMassDataParameterCacheSize((int32_t)capacity);
+    st = CSM_ConfigMassDataParameterCacheSize((int32_t)capacity, 1);
     if (st != CSM_MASSDATA_OK) {
         fprintf(stderr, "init: config failed: %d\n", (int)st);
         free(target);

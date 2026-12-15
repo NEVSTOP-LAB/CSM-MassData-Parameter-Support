@@ -39,6 +39,7 @@ It is recommended to configure an appropriate cache size that is not too large t
 
 -- <b>Controls</b> --
 - <b>Size (50M)</b>: Cache size in bytes. The default is 50 MB.
+- <b>Reset</b>: When true, rebuilds the shared data area and resets read/write positions and status to zero. The default is false.
 
 ### CSM - Convert Argument to MassData.vim
 Converts a Massdata argument back to raw data.

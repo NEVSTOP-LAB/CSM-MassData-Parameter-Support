@@ -101,7 +101,7 @@ _lib.CSM_MassDataGetAbiVersion.restype = ctypes.c_uint32
 if _lib.CSM_MassDataGetAbiVersion() != 2:
     raise OSError("csm_massdata ABI version does not match this Python binding")
 
-_lib.CSM_ConfigMassDataParameterCacheSize.argtypes = [ctypes.c_int32]
+_lib.CSM_ConfigMassDataParameterCacheSize.argtypes = [ctypes.c_int32, ctypes.c_int32]
 _lib.CSM_ConfigMassDataParameterCacheSize.restype = ctypes.c_int
 
 _lib.CSM_ConvertMassDataToArgument.argtypes = [
@@ -232,12 +232,15 @@ def _encode(
     return CsmMassDataStatus.OK, argument.value.decode("utf-8")
 
 
-def CSM_ConfigMassDataParameterCacheSize(size: int) -> CsmMassDataStatus:
-    """配置共享区域容量，丢弃区域内所有进程当前使用的数据。"""
+def CSM_ConfigMassDataParameterCacheSize(
+        size: int, reset: bool = False) -> CsmMassDataStatus:
+    """配置共享区域容量；reset 为 True 时重建数据区并重置读写状态。"""
     if not isinstance(size, int) or isinstance(size, bool) or size <= 0 or size > _MAX_CACHE_SIZE:
         return CsmMassDataStatus.ERR_INVALID_ARG
+    if not isinstance(reset, bool):
+        return CsmMassDataStatus.ERR_INVALID_ARG
     try:
-        result = _lib.CSM_ConfigMassDataParameterCacheSize(size)
+        result = _lib.CSM_ConfigMassDataParameterCacheSize(size, 1 if reset else 0)
     except OverflowError:
         return CsmMassDataStatus.ERR_INVALID_ARG
     return _status(result)

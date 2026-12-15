@@ -74,6 +74,36 @@ class CsmMassDataTests(unittest.TestCase):
         self.assertEqual(r.total, 1024)
         self.assertEqual(w.total, 1024)
 
+    def test_config_reset(self) -> None:
+        self.assertEqual(
+            CSM_ConfigMassDataParameterCacheSize(1024, True), CsmMassDataStatus.OK
+        )
+        status, arg = CSM_ConvertMassDataToArgument(b"payload")
+        self.assertEqual(status, CsmMassDataStatus.OK)
+        self.assertIn("Start:0;Size:7", arg)
+
+        self.assertEqual(
+            CSM_ConfigMassDataParameterCacheSize(1024, False), CsmMassDataStatus.OK
+        )
+        status, restored = CSM_ConvertArgumentToMassData(arg)
+        self.assertEqual(status, CsmMassDataStatus.OK)
+        self.assertEqual(restored, b"payload")
+
+        self.assertEqual(
+            CSM_ConfigMassDataParameterCacheSize(1024, True), CsmMassDataStatus.OK
+        )
+        status, r, w, cache = CSM_MassDataParameterStatus()
+        self.assertEqual(status, CsmMassDataStatus.OK)
+        self.assertEqual(cache, 1024)
+        self.assertEqual((r.start, r.size, r.total), (0, 0, 1024))
+        self.assertEqual((w.start, w.size, w.total), (0, 0, 1024))
+        status, restored = CSM_ConvertArgumentToMassData(arg)
+        self.assertEqual(status, CsmMassDataStatus.OK)
+        self.assertEqual(restored, bytes(7))
+        status, arg = CSM_ConvertMassDataToArgument(b"abc")
+        self.assertEqual(status, CsmMassDataStatus.OK)
+        self.assertIn("Start:0;Size:3", arg)
+
     # 测试：不带数据类型的编码 / 解码往返
     def test_roundtrip_plain(self) -> None:
         source = struct.pack("<8i", 10, 20, 30, 40, 50, 60, 70, 80)

@@ -2527,7 +2527,7 @@ static csm_massdata_status_t csm_internal_encode_data(const void *data,
     return CSM_MASSDATA_OK;
 }
 
-csm_massdata_status_t CSM_ConfigMassDataParameterCacheSize(int32_t size)
+csm_massdata_status_t CSM_ConfigMassDataParameterCacheSize(int32_t size, int32_t reset)
 {
     access_guard_t guard;
     control_map_t ctrl;
@@ -2539,6 +2539,7 @@ csm_massdata_status_t CSM_ConfigMassDataParameterCacheSize(int32_t size)
     uint64_t gen;
     uint64_t floor;
     uint64_t old_gen;
+    int do_reset = reset != 0;
 
     if (size <= 0 || (uint64_t)size > CSM_MAX_CAPACITY) {
         return CSM_MASSDATA_ERR_INVALID_ARG;
@@ -2559,13 +2560,13 @@ csm_massdata_status_t CSM_ConfigMassDataParameterCacheSize(int32_t size)
         csm_internal_local_write_unlock();
         return st;
     }
-    if ((uint64_t)size == h.capacity) {
+    if (!do_reset && (uint64_t)size == h.capacity) {
         csm_internal_unmap_control(&ctrl);
         csm_internal_release_access(&guard);
         csm_internal_local_write_unlock();
         return CSM_MASSDATA_OK;
     }
-    if (h.write_total == UINT64_MAX) {
+    if (!do_reset && h.write_total == UINT64_MAX) {
         csm_internal_unmap_control(&ctrl);
         csm_internal_release_access(&guard);
         csm_internal_local_write_unlock();
@@ -2591,7 +2592,7 @@ csm_massdata_status_t CSM_ConfigMassDataParameterCacheSize(int32_t size)
     }
     csm_internal_os_close_file(&df);
     old_gen = h.data_gen;
-    floor = h.write_total + 1u;
+    floor = do_reset ? 0u : h.write_total + 1u;
     next = h;
     next.seq++;
     next.data_gen = gen;

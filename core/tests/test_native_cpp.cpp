@@ -36,7 +36,7 @@ int main()
     setenv("CSM_MASSDATA_ARENA", arena, 1);
 #endif
 
-    if (CSM_ConfigMassDataParameterCacheSize(4096) != CSM_MASSDATA_OK) {
+    if (CSM_ConfigMassDataParameterCacheSize(4096, 0) != CSM_MASSDATA_OK) {
         return fail("config failed");
     }
 
@@ -87,7 +87,7 @@ int main()
         return fail("core write -> feature read failed");
     }
 
-    if (CSM_ConfigMassDataParameterCacheSize(64) != CSM_MASSDATA_OK) {
+    if (CSM_ConfigMassDataParameterCacheSize(64, 0) != CSM_MASSDATA_OK) {
         return fail("small config failed");
     }
     std::uint8_t small[8] = {1, 2, 3, 4, 5, 6, 7, 8};

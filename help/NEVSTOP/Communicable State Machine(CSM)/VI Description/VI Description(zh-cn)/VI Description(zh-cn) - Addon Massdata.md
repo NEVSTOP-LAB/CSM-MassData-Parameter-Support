@@ -38,6 +38,7 @@
 
 -- <b>输入控件(Controls)</b> --
 - <b>Size (50M)</b>: 缓存大小，单位为字节(Byte)。
+- <b>Reset</b>: 为 true 时重建数据区，并将读写位置和状态重置为 0。默认值为 false。
 
 ### CSM - Convert Argument to MassData.vim
 将Massdata参数转换为原始数据。

@@ -55,7 +55,7 @@ static int test_roundtrip_and_status(void)
     for (i = 0; i < sizeof(payload); i++) {
         payload[i] = (unsigned char)(i * 3u + 1u);
     }
-    CHECK(CSM_ConfigMassDataParameterCacheSize(4096) == CSM_MASSDATA_OK);
+    CHECK(CSM_ConfigMassDataParameterCacheSize(4096, 0) == CSM_MASSDATA_OK);
     CHECK(CSM_ConvertMassDataToArgumentWithDataType(payload, sizeof(payload),
                                                     "1D U8", argument,
                                                     sizeof(argument)) == CSM_MASSDATA_OK);
@@ -103,7 +103,7 @@ static int test_wrap_and_overwrite(void)
         a[i] = (unsigned char)i;
         b[i] = (unsigned char)(255u - i);
     }
-    CHECK(CSM_ConfigMassDataParameterCacheSize(128) == CSM_MASSDATA_OK);
+    CHECK(CSM_ConfigMassDataParameterCacheSize(128, 0) == CSM_MASSDATA_OK);
     CHECK(CSM_MassDataGetArenaInfo(NULL, NULL, &write_total, NULL, NULL) == CSM_MASSDATA_OK);
     first_start = (size_t)(write_total % sizeof(expected));
     second_start = (first_start + sizeof(a)) % sizeof(expected);
@@ -149,10 +149,10 @@ static int test_config_resets(void)
     for (i = 0; i < sizeof(data); i++) {
         data[i] = (unsigned char)(i + 7u);
     }
-    CHECK(CSM_ConfigMassDataParameterCacheSize(1024) == CSM_MASSDATA_OK);
+    CHECK(CSM_ConfigMassDataParameterCacheSize(1024, 0) == CSM_MASSDATA_OK);
     CHECK(CSM_ConvertMassDataToArgument(data, sizeof(data), old_arg, sizeof(old_arg)) ==
           CSM_MASSDATA_OK);
-    CHECK(CSM_ConfigMassDataParameterCacheSize(2048) == CSM_MASSDATA_OK);
+    CHECK(CSM_ConfigMassDataParameterCacheSize(2048, 0) == CSM_MASSDATA_OK);
     CHECK(CSM_ConvertArgumentToMassData(old_arg, out, sizeof(out), &out_size) ==
           CSM_MASSDATA_OK);
     for (i = 0; i < sizeof(out); i++) {
@@ -177,14 +177,60 @@ static int test_same_capacity_preserves_data(void)
     for (i = 0; i < sizeof(payload); i++) {
         payload[i] = (unsigned char)(i * 11u + 3u);
     }
-    CHECK(CSM_ConfigMassDataParameterCacheSize(1024) == CSM_MASSDATA_OK);
+    CHECK(CSM_ConfigMassDataParameterCacheSize(1024, 0) == CSM_MASSDATA_OK);
     CHECK(CSM_ConvertMassDataToArgument(payload, sizeof(payload), argument,
                                         sizeof(argument)) == CSM_MASSDATA_OK);
-    CHECK(CSM_ConfigMassDataParameterCacheSize(1024) == CSM_MASSDATA_OK);
+    CHECK(CSM_ConfigMassDataParameterCacheSize(1024, 0) == CSM_MASSDATA_OK);
     CHECK(CSM_ConvertArgumentToMassData(argument, out, sizeof(out), &out_size) ==
           CSM_MASSDATA_OK);
     CHECK(out_size == sizeof(payload));
     CHECK(memcmp(out, payload, sizeof(payload)) == 0);
+    return 0;
+}
+
+static int test_config_reset_same_capacity(void)
+{
+    unsigned char payload[32];
+    unsigned char out[32];
+    char argument[CSM_MASSDATA_MAX_ARGUMENT_LEN];
+    csm_massdata_operation_t read_op;
+    csm_massdata_operation_t write_op;
+    size_t out_size = 0;
+    int32_t cache = 0;
+    size_t i;
+
+    for (i = 0; i < sizeof(payload); i++) {
+        payload[i] = (unsigned char)(i * 13u + 5u);
+    }
+    CHECK(CSM_ConfigMassDataParameterCacheSize(1024, 1) == CSM_MASSDATA_OK);
+    CHECK(CSM_ConvertMassDataToArgument(payload, sizeof(payload), argument,
+                                        sizeof(argument)) == CSM_MASSDATA_OK);
+    CHECK(strstr(argument, "Start:0;Size:32") != NULL);
+    CHECK(CSM_ConvertArgumentToMassData(argument, out, sizeof(out), &out_size) ==
+          CSM_MASSDATA_OK);
+    CHECK(out_size == sizeof(payload));
+    CHECK(memcmp(out, payload, sizeof(payload)) == 0);
+
+    CHECK(CSM_ConfigMassDataParameterCacheSize(1024, 0) == CSM_MASSDATA_OK);
+    CHECK(CSM_ConvertArgumentToMassData(argument, out, sizeof(out), &out_size) ==
+          CSM_MASSDATA_OK);
+    CHECK(out_size == sizeof(payload));
+    CHECK(memcmp(out, payload, sizeof(payload)) == 0);
+
+    CHECK(CSM_ConfigMassDataParameterCacheSize(1024, 1) == CSM_MASSDATA_OK);
+    CHECK(CSM_MassDataParameterStatus(&read_op, &write_op, &cache) == CSM_MASSDATA_OK);
+    CHECK(cache == 1024);
+    CHECK(read_op.start == 0 && read_op.size == 0 && read_op.total == 1024);
+    CHECK(write_op.start == 0 && write_op.size == 0 && write_op.total == 1024);
+    CHECK(CSM_ConvertArgumentToMassData(argument, out, sizeof(out), &out_size) ==
+          CSM_MASSDATA_OK);
+    CHECK(out_size == sizeof(out));
+    for (i = 0; i < sizeof(out); i++) {
+        CHECK(out[i] == 0);
+    }
+    CHECK(CSM_ConvertMassDataToArgument(payload, sizeof(payload), argument,
+                                        sizeof(argument)) == CSM_MASSDATA_OK);
+    CHECK(strstr(argument, "Start:0;Size:32") != NULL);
     return 0;
 }
 
@@ -283,7 +329,7 @@ static int test_concurrent_reads_and_writes(void)
         test.expected[i] = (unsigned char)(i * 7u + 1u);
     }
     test.failed = 0;
-    CHECK(CSM_ConfigMassDataParameterCacheSize(1024u * 1024u) == CSM_MASSDATA_OK);
+    CHECK(CSM_ConfigMassDataParameterCacheSize(1024u * 1024u, 0) == CSM_MASSDATA_OK);
     CHECK(CSM_ConvertMassDataToArgument(test.expected, sizeof(test.expected),
                                         test.argument, sizeof(test.argument)) ==
           CSM_MASSDATA_OK);
@@ -326,8 +372,8 @@ static int test_errors_and_empty(void)
     for (i = 0; i < sizeof(data); i++) {
         data[i] = (unsigned char)(i + 1u);
     }
-    CHECK(CSM_ConfigMassDataParameterCacheSize(0) == CSM_MASSDATA_ERR_INVALID_ARG);
-    CHECK(CSM_ConfigMassDataParameterCacheSize(16) == CSM_MASSDATA_OK);
+    CHECK(CSM_ConfigMassDataParameterCacheSize(0, 0) == CSM_MASSDATA_ERR_INVALID_ARG);
+    CHECK(CSM_ConfigMassDataParameterCacheSize(16, 0) == CSM_MASSDATA_OK);
     CHECK(CSM_ConvertMassDataToArgument(data, sizeof(data), argument, sizeof(argument)) ==
           CSM_MASSDATA_OK);
     CHECK(CSM_MassDataParameterStatus(&read_op, &write_op, &cache) == CSM_MASSDATA_OK);
@@ -406,6 +452,9 @@ int main(void)
         return 1;
     }
     if (test_same_capacity_preserves_data() != 0) {
+            return 1;
+      }
+      if (test_config_reset_same_capacity() != 0) {
             return 1;
       }
       if (test_concurrent_reads_and_writes() != 0) {

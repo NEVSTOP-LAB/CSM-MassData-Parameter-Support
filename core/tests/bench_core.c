@@ -56,7 +56,7 @@ static int run_case(const bench_case_t *c)
     if (capacity < 64u * 1024u) {
         capacity = 64u * 1024u;
     }
-    if (CSM_ConfigMassDataParameterCacheSize(capacity) != CSM_MASSDATA_OK) {
+    if (CSM_ConfigMassDataParameterCacheSize(capacity, 0) != CSM_MASSDATA_OK) {
         fprintf(stderr, "config failed for size %zu\n", c->size);
         free(data);
         free(out);
@@ -87,7 +87,7 @@ static int run_case(const bench_case_t *c)
            ((double)c->size * (double)c->count) / (1024.0 * 1024.0) / elapsed,
            elapsed * 1e9 / (double)c->count);
 
-    if (CSM_ConfigMassDataParameterCacheSize(capacity) != CSM_MASSDATA_OK ||
+    if (CSM_ConfigMassDataParameterCacheSize(capacity, 0) != CSM_MASSDATA_OK ||
         CSM_ConvertMassDataToArgument(data, c->size, argument, sizeof(argument)) !=
             CSM_MASSDATA_OK) {
         fprintf(stderr, "read setup failed\n");

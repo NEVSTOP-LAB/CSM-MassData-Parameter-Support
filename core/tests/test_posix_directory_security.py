@@ -22,9 +22,9 @@ def arena_leaf(name: str) -> str:
 
 def child(library: str, expected_status: int) -> int:
     core = ctypes.CDLL(library)
-    core.CSM_ConfigMassDataParameterCacheSize.argtypes = [ctypes.c_int32]
+    core.CSM_ConfigMassDataParameterCacheSize.argtypes = [ctypes.c_int32, ctypes.c_int32]
     core.CSM_ConfigMassDataParameterCacheSize.restype = ctypes.c_int
-    status = core.CSM_ConfigMassDataParameterCacheSize(4096)
+    status = core.CSM_ConfigMassDataParameterCacheSize(4096, 0)
     return 0 if status == expected_status else 1
 
 

@@ -1,12 +1,12 @@
 # LabVIEW 接入
 
-`addons/MassData-Parameter/` 中的公开 VI 与内部 FGV 已接入共享核心。公开 VI 保留原有名称和连接器，通过条件禁用结构在 `CSM_MASSDATA_VERSION==2` 分支调用核心，`Default` 分支保留旧 FGV 实现。本仓库工程在 `CCSymbols` 中定义 `CSM_MASSDATA_VERSION,2`；在其他工程中使用这些 VI 时，需要在该工程定义同名符号才能选中共享核心实现。
+`addons/MassData-Parameter/` 中的公开 VI 与内部 FGV 已接入共享核心。公开 VI 保留原有名称；配置 VI 新增 `Reset` 输入，其余连接器保持不变。公开 VI 通过条件禁用结构在 `CSM_MASSDATA_VERSION==2` 分支调用核心，`Default` 分支保留旧 FGV 实现。本仓库工程在 `CCSymbols` 中定义 `CSM_MASSDATA_VERSION,2`；在其他工程中使用这些 VI 时，需要在该工程定义同名符号才能选中共享核心实现。
 
 ## 公开 VI
 
 `CSM MassData Parameter Support.lvlib` 对外提供以下 VI：
 
-- `CSM - Config MassData Parameter Cache Size.vi`：调用 `CSM_ConfigMassDataParameterCacheSize` 配置核心缓存容量。
+- `CSM - Config MassData Parameter Cache Size.vi`：调用 `CSM_ConfigMassDataParameterCacheSize` 配置核心缓存容量；`Reset` 为 true 时重建数据区并把读写游标和状态重置为 0，默认 false。
 - `CSM - Convert MassData to Argument.vim`：把输入数据扁平化为字节数组，再调用 `CSM_ConvertMassDataToArgument` 生成 `<MassData>Start:<N>;Size:<N>` 参数。
 - `CSM - Convert MassData to Argument With DataType.vim`：把输入数据扁平化为字节数组并读取类型字符串，生成带 `;DataType:<T>` 后缀的参数。
 - `CSM - Convert Argument to MassData.vim`：调用 `CSM_ConvertArgumentToMassData` 读取数据；读取缓冲区在共享核心实现中复用并按需扩展。

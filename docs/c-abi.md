@@ -33,7 +33,7 @@
 
 ## 函数
 
-- `CSM_ConfigMassDataParameterCacheSize(size)`：在独占锁内替换数据区。容量与当前值相同时不切换数据区；成功调整容量后最近写状态和本进程最近读状态归零。旧参数不检测数据区替换；失败时保留原数据区。
+- `CSM_ConfigMassDataParameterCacheSize(size, reset)`：在独占锁内配置容量。`reset` 为 0 时，容量与当前值相同则不切换数据区；容量不同则替换数据区并从旧写游标 + 1 继续。`reset` 非 0 时即使容量相同也重建数据区，写游标、最早有效游标和最近读写状态归零。成功配置后本进程最近读状态归零；旧参数不检测数据区替换；失败时保留原数据区。
 - `CSM_ConvertMassDataToArgument`、`CSM_ConvertMassDataToArgumentWithDataType`：先验证参数字符串输出容量，再写入字节并生成 `<MassData>Start:<N>;Size:<N>[;DataType:<T>]`。输出容量不足时不提交写入。
 - `CSM_MassDataResolveArgument`：解析参数并确认当前数据范围有效，返回所需字节数，不复制数据。
 - `CSM_ConvertArgumentToMassData`：复制参数位置的数据。空参数返回零字节；缓冲不足时在复制前返回所需大小。调用返回后，内存由调用者持有。
@@ -48,7 +48,7 @@
 
 ## 参数和失效
 
-`Start` 是环形缓冲区位置。内部写游标在容量调整后继续递增，因此调整容量后的首个 `Start` 不保证为零。容量变化或数据覆盖后，旧参数仍指向当前位置，不能判断原数据是否仍然存在。
+`Start` 是环形缓冲区位置。`reset` 为 0 时，内部写游标在容量调整后继续递增，因此调整容量后的首个 `Start` 不保证为零；`reset` 非 0 时数据区重建且写游标归零，首个 `Start` 为 0。容量变化、重置或数据覆盖后，旧参数仍指向当前位置，不能判断原数据是否仍然存在。
 
 `Start` 必须小于当前容量，`Size` 不得大于当前容量。参数不含区域身份，不能跨区域或跨机器使用。
 
