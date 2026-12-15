@@ -53,6 +53,13 @@ MassData Support 基于以下简单而有效的原理：
 
 通过 VIPM（VI Package Manager）安装。安装后，可在 CSM 插件选板中找到。
 
+## LabVIEW 共享核心实现
+
+插件中的公开 VI 通过条件禁用结构选择共享核心实现：`CSM_MASSDATA_VERSION==2` 分支调用共享核心库，`Default` 分支保留旧 FGV 实现。本仓库工程在 `CCSymbols` 中定义 `CSM_MASSDATA_VERSION,2`。在其他 LabVIEW 工程中使用这些公开 VI 时，需要在该工程的条件禁用设置中定义同名符号，才能选中共享核心实现。详细说明见 [docs/labview.md](docs/labview.md)。
+
+> [!NOTE]
+> 未定义 `CSM_MASSDATA_VERSION==2` 时，公开 VI 使用 `Default` 分支中的旧 FGV 实现。
+
 ## 使用方法
 
 1. 使用编码 VI 将大型数据转换为 MassData 参数

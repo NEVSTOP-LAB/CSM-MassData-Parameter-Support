@@ -21,6 +21,11 @@
 > - `Size`: The size of the data in bytes.
 > - `DataType(optional)`: The type of the data, defined by the CSM Data Type String VI.
 
+> [!NOTE]
+> <b>Conditional Disable Symbol</b>
+>
+> The public VIs select the shared-core implementation through the Conditional Disable Structure. The `CSM_MASSDATA_VERSION==2` branch calls the shared core library; the `Default` branch keeps the legacy FGV implementation. This repository's project defines `CSM_MASSDATA_VERSION,2` in `CCSymbols`. When using these VIs in another LabVIEW project, define the same symbol in that project's Conditional Disable Settings; otherwise the public VIs use the legacy FGV implementation. See `docs/labview.md` for details.
+
 ### CSM - Config MassData Parameter Cache Size.vi
 Configures the Massdata background cache size. The default value is 50 MB.
 

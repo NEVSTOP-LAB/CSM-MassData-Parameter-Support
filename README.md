@@ -53,6 +53,13 @@ The reference string contains three fields — `flag`, `start position`, and `si
 
 Install via VIPM (VI Package Manager). After installation, find it in the CSM add-ons palette.
 
+## LabVIEW Shared Core
+
+The public VIs in this add-on use a Conditional Disable Structure to select the shared-core implementation. The `CSM_MASSDATA_VERSION==2` branch calls the shared core library, while the `Default` branch keeps the legacy FGV implementation. This repository's project defines `CSM_MASSDATA_VERSION,2` in `CCSymbols`. When using these VIs in another LabVIEW project, define the same symbol in that project's Conditional Disable Settings to select the shared-core implementation. See [docs/labview.md](docs/labview.md) for details.
+
+> [!NOTE]
+> Without the `CSM_MASSDATA_VERSION==2` symbol, the public VIs use the legacy FGV implementation in the `Default` branch.
+
 ## Usage
 
 1. Use encoding VIs to convert large data into MassData arguments

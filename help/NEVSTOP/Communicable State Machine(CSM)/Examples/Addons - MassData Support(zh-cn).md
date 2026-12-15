@@ -1,5 +1,8 @@
 # CSM MassData Support Addon    
 
+> [!NOTE]
+> 插件公开 VI 通过条件禁用结构符号 `CSM_MASSDATA_VERSION==2` 选择共享核心实现。本仓库工程在 `CCSymbols` 中定义 `CSM_MASSDATA_VERSION,2`；在其他 LabVIEW 工程中使用这些 VI 时，需要在该工程的条件禁用设置中定义同名符号，否则 `Default` 分支保留旧 FGV 实现。详细说明见 `docs/labview.md`。
+
 ## MassData参数格式 (1. MassData Argument Format.vi)
 
 ### Overview
