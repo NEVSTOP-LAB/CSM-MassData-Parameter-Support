@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="mstest/**/*.cs" />
-    <ProjectReference Include="..\..\..\example\5. multi-language\csharp\CsmMassData\CsmMassData.csproj" />
+    <Compile Remove="CsmMassData/**/*.cs" />
+    <ProjectReference Include="CsmMassData\CsmMassData.csproj" />
   </ItemGroup>
 </Project>

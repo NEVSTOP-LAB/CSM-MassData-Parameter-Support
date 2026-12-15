@@ -1,109 +1,256 @@
 #!/usr/bin/env python3
+"""验证 C、C#、Python 示例的正弦波 MassData 生成、解析与跨语言互操作。"""
+
+from __future__ import annotations
+
 import argparse
 import ctypes
+import math
 import os
 import pathlib
 import subprocess
 import sys
 import tempfile
-import time
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+EXAMPLE_DIR = ROOT / "example" / "5. multi-language"
+PYTHON_DIR = EXAMPLE_DIR / "python"
+
+DEFAULT_CASE = (512, 1000.0, 37.5, 2.25, -0.75, 0.4)
 
 
-def wait_for(path: pathlib.Path, timeout: float) -> None:
-    deadline = time.monotonic() + timeout
-    while not path.exists():
-        if time.monotonic() > deadline:
-            raise TimeoutError(f"timed out waiting for {path}")
-        time.sleep(0.02)
+def normalized_phase_difference(left: float, right: float) -> float:
+    diff = (left - right + math.pi) % (2.0 * math.pi)
+    if diff < 0.0:
+        diff += 2.0 * math.pi
+    return abs(diff - math.pi)
+
+
+def check_parameters(result, expected, label: str) -> None:
+    sample_count, sample_rate, frequency, amplitude, offset, phase = expected
+    del sample_count, sample_rate
+    got_amplitude, got_frequency, got_phase, got_offset, residual = result
+    if abs(got_amplitude - amplitude) > 1e-6:
+        raise AssertionError(f"{label}: amplitude mismatch {result}")
+    if abs(got_frequency - frequency) > 1e-6:
+        raise AssertionError(f"{label}: frequency mismatch {result}")
+    if abs(got_offset - offset) > 1e-6:
+        raise AssertionError(f"{label}: offset mismatch {result}")
+    if normalized_phase_difference(got_phase, phase) > 1e-6:
+        raise AssertionError(f"{label}: phase mismatch {result}")
+    if residual > 1e-6:
+        raise AssertionError(f"{label}: residual too large {result}")
+
+
+def load_native(path: pathlib.Path):
+    if hasattr(os, "add_dll_directory"):
+        os.add_dll_directory(str(path.parent))
+    native = ctypes.CDLL(str(path))
+    native.csm_feature_generate_sine.argtypes = [
+        ctypes.c_int32,
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_void_p,
+        ctypes.c_int32,
+    ]
+    native.csm_feature_generate_sine.restype = ctypes.c_int32
+    native.csm_feature_verify_sine.argtypes = [
+        ctypes.c_char_p,
+        ctypes.c_double,
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.POINTER(ctypes.c_double),
+    ]
+    native.csm_feature_verify_sine.restype = ctypes.c_int32
+    return native
+
+
+def native_generate(native, case) -> str:
+    sample_count, sample_rate, frequency, amplitude, offset, phase = case
+    argument = ctypes.create_string_buffer(256)
+    status = native.csm_feature_generate_sine(
+        sample_count,
+        sample_rate,
+        frequency,
+        amplitude,
+        offset,
+        phase,
+        ctypes.cast(argument, ctypes.c_void_p),
+        len(argument),
+    )
+    if status != 0:
+        raise AssertionError(f"native generate failed: {status}")
+    return argument.value.decode("utf-8")
+
+
+def native_verify(native, argument: str, sample_rate: float):
+    values = [ctypes.c_double() for _ in range(5)]
+    status = native.csm_feature_verify_sine(
+        argument.encode("utf-8"),
+        sample_rate,
+        *[ctypes.byref(value) for value in values],
+    )
+    if status != 0:
+        raise AssertionError(f"native verify failed: {status}")
+    return [value.value for value in values]
+
+
+def csharp_command(path: pathlib.Path, arguments: list[str]) -> list[str]:
+    if path.suffix.lower() == ".dll":
+        return ["dotnet", str(path), *arguments]
+    return [str(path), *arguments]
+
+
+def run_csharp(command: list[str], env: dict[str, str]) -> str:
+    result = subprocess.run(
+        command,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if result.returncode != 0:
+        raise AssertionError(
+            f"C# test failed ({result.returncode}): {result.stdout}\n{result.stderr}"
+        )
+    return result.stdout
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--library", default=os.environ.get("CSM_MASSDATA_LIBRARY"))
     parser.add_argument("--native", default=os.environ.get("CSM_FEATURE_LIBRARY"))
-    parser.add_argument("--csharp-demo", default=os.environ.get("CSM_CSHARP_DEMO"))
+    parser.add_argument("--csharp-test", default=os.environ.get("CSM_CSHARP_TEST"))
     args = parser.parse_args()
-    if not args.library or not args.native or not args.csharp_demo:
-        parser.error("provide --library, --native and --csharp-demo")
-    root = pathlib.Path(__file__).resolve().parents[2]
-    library = str(pathlib.Path(args.library).resolve())
-    native = str(pathlib.Path(args.native).resolve())
-    demo_dll = str(pathlib.Path(args.csharp_demo).resolve())
-    example_dir = root / "example" / "5. multi-language"
-    python_example = example_dir / "python" / "csm_feature.py"
+    if not args.library or not args.native or not args.csharp_test:
+        parser.error("provide --library, --native and --csharp-test")
 
-    os.environ["CSM_MASSDATA_LIBRARY"] = library
+    library = pathlib.Path(args.library).resolve()
+    native_path = pathlib.Path(args.native).resolve()
+    csharp_test = pathlib.Path(args.csharp_test).resolve()
+
+    os.environ["CSM_MASSDATA_LIBRARY"] = str(library)
     os.environ["CSM_MASSDATA_ARENA"] = f"examples-test-{os.getpid()}"
-    sys.path.insert(0, str(example_dir / "python"))
+    sys.path.insert(0, str(PYTHON_DIR))
     import csm_feature  # noqa: E402
 
-    feature = ctypes.CDLL(native)
-    feature.csm_feature_write.argtypes = [
-        ctypes.c_void_p, ctypes.c_int32, ctypes.c_void_p, ctypes.c_int32]
-    feature.csm_feature_write.restype = ctypes.c_int32
-    feature.csm_feature_size.argtypes = [
-        ctypes.c_char_p, ctypes.POINTER(ctypes.c_int32)]
-    feature.csm_feature_size.restype = ctypes.c_int32
-    feature.csm_feature_read.argtypes = [
-        ctypes.c_char_p, ctypes.c_void_p, ctypes.c_int32,
-        ctypes.POINTER(ctypes.c_int32)]
-    feature.csm_feature_read.restype = ctypes.c_int32
+    expected = DEFAULT_CASE
+    sample_count, sample_rate, frequency, amplitude, offset, phase = expected
 
-    payload = b"native feature -> python"
-    out = ctypes.create_string_buffer(256)
-    assert feature.csm_feature_write(payload, len(payload), out, len(out)) == 0
-    argument = out.value.decode()
-    assert csm_feature.read_bytes(argument) == payload
-    argument = csm_feature.write_bytes(b"python -> native")
-    size = ctypes.c_int32()
-    assert feature.csm_feature_size(argument.encode(), ctypes.byref(size)) == 0
-    in_buffer = ctypes.create_string_buffer(size.value)
-    copied = ctypes.c_int32()
-    assert feature.csm_feature_read(
-        argument.encode(), in_buffer, len(in_buffer), ctypes.byref(copied)) == 0
-    assert in_buffer.raw[:copied.value] == b"python -> native"
-    print("native feature <-> Python passed")
+    # Python 自测
+    python_argument = csm_feature.generate_sine_massdata(*expected)
+    if ";DataType:1D DBL" not in python_argument:
+        raise AssertionError("Python 生成的参数缺少 DataType")
+    check_parameters(
+        csm_feature.verify_sine_massdata(python_argument, sample_rate),
+        expected,
+        "Python self",
+    )
+    print("Python self passed")
+
+    plain_python_argument = python_argument.replace(";DataType:1D DBL", "")
+    check_parameters(
+        csm_feature.verify_sine_massdata(plain_python_argument, sample_rate),
+        expected,
+        "Python plain",
+    )
+    print("Python plain parameter passed")
+
+    # 原生 DLL 自测与跨语言
+    native = load_native(native_path)
+    native_argument = native_generate(native, expected)
+    check_parameters(native_verify(native, native_argument, sample_rate), expected,
+                     "native self")
+    check_parameters(
+        csm_feature.verify_sine_massdata(native_argument, sample_rate),
+        expected,
+        "native -> Python",
+    )
+    check_parameters(
+        native_verify(native, python_argument, sample_rate),
+        expected,
+        "Python -> native",
+    )
+    check_parameters(
+        native_verify(native, plain_python_argument, sample_rate),
+        expected,
+        "Python plain -> native",
+    )
+    print("Python <-> native passed")
 
     env = os.environ.copy()
-    demo = ["dotnet", demo_dll]
-    with tempfile.TemporaryDirectory(prefix="csm-example-") as tmp:
-        directory = pathlib.Path(tmp)
+    env["CSM_MASSDATA_LIBRARY"] = str(library)
+    env["CSM_MASSDATA_ARENA"] = os.environ["CSM_MASSDATA_ARENA"]
+    csharp_base = csharp_command(csharp_test, [])
 
-        argument_file = directory / "csharp.arg"
-        done_file = directory / "csharp.done"
-        writer = subprocess.Popen(
-            demo + ["write-hold", str(argument_file), str(done_file), "C# to Python"],
-            env=env)
-        try:
-            wait_for(argument_file, 20.0)
-            assert csm_feature.read_text(argument_file.read_text("ascii")) == "C# to Python"
-            done_file.write_text("ok", encoding="ascii")
-            assert writer.wait(timeout=20) == 0
-        finally:
-            if writer.poll() is None:
-                writer.kill()
-                writer.wait()
-        print("C# -> Python passed")
+    # C# 自测
+    output = run_csharp(csharp_base, env)
+    if "CsmFeature test passed" not in output:
+        raise AssertionError(f"C# self test unexpected output: {output!r}")
+    print("C# self passed")
+
+    with tempfile.TemporaryDirectory(prefix="csm-example-sine-") as temp_dir:
+        directory = pathlib.Path(temp_dir)
 
         argument_file = directory / "python.arg"
-        done_file = directory / "python.done"
-        writer = subprocess.Popen(
-            [sys.executable, str(python_example), "write-hold",
-             str(argument_file), str(done_file), "Python to C#"],
-            env=env)
-        try:
-            wait_for(argument_file, 20.0)
-            result = subprocess.run(
-                demo + ["read", str(argument_file)],
-                env=env, check=True, capture_output=True, text=True, timeout=20)
-            assert result.stdout.strip() == "Python to C#", result.stdout
-            done_file.write_text("ok", encoding="ascii")
-            assert writer.wait(timeout=20) == 0
-        finally:
-            if writer.poll() is None:
-                writer.kill()
-                writer.wait()
+        argument_file.write_text(python_argument, encoding="ascii")
+        run_csharp(
+            csharp_base + ["verify", str(argument_file), repr(sample_rate)],
+            env,
+        )
         print("Python -> C# passed")
+
+        argument_file = directory / "plain-python.arg"
+        argument_file.write_text(plain_python_argument, encoding="ascii")
+        run_csharp(
+            csharp_base + ["verify", str(argument_file), repr(sample_rate)],
+            env,
+        )
+        print("Python plain -> C# passed")
+
+        argument_file = directory / "native.arg"
+        argument_file.write_text(native_argument, encoding="ascii")
+        run_csharp(
+            csharp_base + ["verify", str(argument_file), repr(sample_rate)],
+            env,
+        )
+        print("native -> C# passed")
+
+        argument_file = directory / "csharp.arg"
+        run_csharp(
+            csharp_base
+            + [
+                "generate",
+                str(argument_file),
+                str(sample_count),
+                repr(sample_rate),
+                repr(frequency),
+                repr(amplitude),
+                repr(offset),
+                repr(phase),
+            ],
+            env,
+        )
+        csharp_argument = argument_file.read_text(encoding="ascii")
+        check_parameters(
+            csm_feature.verify_sine_massdata(csharp_argument, sample_rate),
+            expected,
+            "C# -> Python",
+        )
+        print("C# -> Python passed")
+        check_parameters(
+            native_verify(native, csharp_argument, sample_rate),
+            expected,
+            "C# -> native",
+        )
+        print("C# -> native passed")
+
     return 0
 
 

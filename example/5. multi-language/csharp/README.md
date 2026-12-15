@@ -1,24 +1,21 @@
-# CSM MassData Parameter Support —— C# 绑定
+# C# 正弦波测试功能库
 
-`CsmMassData/` 是调用共享核心库 `csm_massdata` 的类库，数据与其他语言、进程共享。`CsmFeature/` 是基于该绑定、可在 LabVIEW .NET 节点中加载的功能类库示例，`CsmFeature.Demo/` 是命令行演示。
+`CsmFeature/` 是调用共享核心 `csm_massdata` 的 C# 功能类库，`CsmFeature.Test/` 是对应的测试程序。类库同时面向 `net48` 和 `net8.0`；Windows x86/x64 的编译产物及匹配位数的 `csm_massdata.dll` 位于 `win32/`、`win64/` 下的 `net48/` 与 `net8.0/` 目录。
 
-## 前置条件
+公开类为 `CsmFeature.SineFeature`：
 
-- .NET 8 SDK 或兼容的 .NET 8 运行时。
-- 与进程位数匹配的 `csm_massdata` 核心库。
-- 核心库放在程序集旁、系统库搜索路径中，或用 `CSM_MASSDATA_LIBRARY` 指定。
-- `CSM_MASSDATA_ARENA` 可选，用来指定共享区域；未设置时按当前 LabVIEW 实例或当前进程隔离。首次调用核心后不能更改。
+- `GenerateSineMassData(sampleCount, sampleRate, frequency, amplitude, offset, phase)`：生成一帧 `1D DBL` 正弦波写入 MassData，返回带 `DataType:1D DBL` 的参数字符串。
+- `VerifySineMassData(argument, sampleRate)`：读取 MassData 中的 DBL 数组，返回 `[amplitude, frequency, phase, offset, residual]`。
 
-## 使用
+出错时抛出 `CsmFeatureException`，通过 `Status` 给出共享核心状态码。
 
-```csharp
-using Csm.MassData;
+在 LabVIEW .NET 节点中加载时，选择与 LabVIEW 位数和 .NET 运行时匹配的目录，并确保该目录中的 `csm_massdata.dll` 与加载程序集的进程位数一致。LabVIEW 2017 的 32 位 .NET Framework 环境使用 `win32/net48`；支持 .NET 8 的较新 LabVIEW 使用对应位数的 `net8.0` 目录。
 
-CsmMassData.ConfigMassDataParameterCacheSize(4096);
-string argument = CsmMassData.ConvertMassDataToArgument(new byte[] { 1, 2, 3 });
-byte[] restored = CsmMassData.ConvertArgumentToMassData(argument);
+构建与测试：
+
+```powershell
+dotnet build "example\5. multi-language\csharp\CsmFeature.Test\CsmFeature.Test.csproj" -c Release -f net8.0 -p:PlatformTarget=x64
+dotnet "example\5. multi-language\csharp\CsmFeature.Test\bin\Release\net8.0\CsmFeature.Test.dll"
 ```
 
-出错时抛出 `CsmMassDataException`，通过 `Status` 给出与 C 接口一致的状态。容量和最近写入状态是区域级的；最近读取状态只属于当前进程。改变容量会替换数据区；相同容量且 `reset=false` 时不切换数据区；`reset=true` 时强制重建数据区并把写游标、最早有效游标和最近读写状态重置为 0。旧参数不检测覆盖或数据区替换。
-
-读取超过 1 MiB 的参数时，绑定先由核心检查位置和大小，再分配数组。
+测试程序也支持 `generate <argument-file> <sample-count> <sample-rate> <frequency> <amplitude> <offset> <phase>` 和 `verify <argument-file> <sample-rate>` 命令，供跨语言测试使用。

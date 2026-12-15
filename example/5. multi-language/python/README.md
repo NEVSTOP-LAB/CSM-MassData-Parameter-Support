@@ -1,33 +1,16 @@
-# CSM MassData Parameter Support —— Python 绑定
+# Python 正弦波测试模块
 
-`csm_massdata.py` 调用共享核心库 `csm_massdata`，同一区域可被其他语言和其他进程访问。`csm_feature.py` 是基于该绑定的功能模块示例。
+`csm_feature.py` 直接使用 ctypes 调用共享核心 `csm_massdata`，供 LabVIEW Python 节点或其他 Python 程序使用：
 
-## 前置条件
+- `generate_sine_massdata(sample_count, sample_rate, frequency, amplitude, offset, phase)`：生成一帧 `1D DBL` 正弦波写入 MassData，返回带 `DataType:1D DBL` 的参数字符串。
+- `verify_sine_massdata(argument, sample_rate)`：读取 MassData 中的 DBL 数组并计算正弦参数，返回 `[amplitude, frequency, phase, offset, residual]`。
 
-- Python 3.8 或更新版本。
-- 与 Python 位数匹配的 `csm_massdata` 核心库。
-- 核心库查找顺序：
-  - `CSM_MASSDATA_LIBRARY` 指定的路径。
-  - 模块目录。
-  - 源码仓库中的 `build/<平台><位数>`、`build/bin`。
-  - 系统库搜索路径。
-- `CSM_MASSDATA_ARENA` 可选，用来指定共享区域；未设置时按当前 LabVIEW 实例或当前进程隔离。首次调用核心后不能更改。
+出错时抛出 `CsmFeatureError`，通过 `status` 给出共享核心状态码。模块按解释器位数优先查找同目录的 `win32/csm_massdata.dll` 或 `win64/csm_massdata.dll`；也可通过 `CSM_MASSDATA_LIBRARY` 指定核心库路径，或用 `CSM_MASSDATA_ARENA` 指定共享区域。
 
-## 使用
+运行测试：
 
-```python
-from csm_massdata import (
-    CSM_ConvertArgumentToMassData,
-    CSM_ConvertMassDataToArgumentWithDataType,
-    CsmMassDataStatus,
-)
-
-status, argument = CSM_ConvertMassDataToArgumentWithDataType(b"data", "1D U8")
-assert status == CsmMassDataStatus.OK
-status, restored = CSM_ConvertArgumentToMassData(argument)
-assert status == CsmMassDataStatus.OK and restored == b"data"
+```powershell
+python "example\5. multi-language\python\test_csm_feature.py"
 ```
 
-所有函数返回状态码。容量和最近写入状态是区域级的；最近读取状态只属于当前进程。改变容量会替换数据区，相同容量配置不切换数据区。旧参数不检测覆盖或数据区替换。
-
-读取超过 1 MiB 的参数时，绑定先由核心检查位置和大小，再分配缓冲区。
+在其他进程中使用时，Python 进程与 LabVIEW 需要使用匹配的位数和相同的共享区域。

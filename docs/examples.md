@@ -1,128 +1,143 @@
-# 调用 DLL 的示例
+# 多语言正弦波示例
 
-这些示例只调用共享核心。共享核心同样用于 `addons/MassData-Parameter/` 中的公开 VI 与 FGV 替换，接入方式见 [labview.md](labview.md)。
+`example/5. multi-language/` 提供 C、C# 和 Python 三种正弦波测试实现，用来验证 MassData 在不同语言中的生成、解析和参数计算。每种语言只提供以下两个功能，内部直接调用共享核心 `csm_massdata`：
 
-示例和核心必须使用同一份动态库实例。一个进程只加载一份匹配位数的核心库，进程内各语言绑定共享该实例；跨进程通过相同区域名通信。
+- 生成一帧参数可调的正弦波 DBL 数组，写入共享区域并返回带 `DataType:1D DBL` 的 MassData 参数。
+- 读取 MassData 参数中的 DBL 波形，计算并返回正弦波参数与拟合残差。
 
-示例只依赖随包安装的 `example/` 和 `addons/MassData-Parameter/lib/`，不引用 `core/` 或 `_test/`。Python 与 C# 绑定位于 `example/5. multi-language/` 对应语言目录中，核心公开头文件由 `cmake --install` 安装到 `addons/MassData-Parameter/lib/include/`。
+LabVIEW 侧可通过 CLFN 调用 C DLL、通过 .NET 节点调用 C# DLL、通过 Python 节点调用 Python 模块。生成函数每次调用写入一帧，LabVIEW 可循环调用并在 LabVIEW 中解析返回的参数字符串；验证函数接收 LabVIEW 打包后的 MassData 参数。
 
-## 默认区域与共享
+## 波形约定
 
-第一次调用核心时：
+波形按以下公式生成：
 
-- 在 LabVIEW 进程内加载的功能库使用该 LabVIEW 进程的区域。
-- 由该 LabVIEW 启动并调用核心的子进程解析到同一个区域。
-- 不同 LabVIEW 实例使用不同区域，默认互不可见。
-- 不在 LabVIEW 进程树中的独立程序默认按自身进程号隔离。
-
-需要让独立程序、另一个 LabVIEW 实例或非 LabVIEW 进程树中的 Python 宿主读取同一区域时，在这些进程中设置相同的 `CSM_MASSDATA_ARENA`。例如：
-
-```powershell
-$env:CSM_MASSDATA_ARENA = "my-session"
+```text
+x[i] = offset + amplitude * sin(2 * pi * frequency * i / sample_rate + phase)
 ```
 
-变量在进程首次调用核心后固定。不同 LabVIEW 实例不需要设置它；如果主动设置成同一个值，它们会共享同一区域。
+参数为：
 
-## 32 位和 64 位
+- `sample_count`：样本数，至少 4。
+- `sample_rate`：采样率，单位 Hz，必须大于 0。
+- `frequency`：频率，单位 Hz，必须满足 `0 < frequency < sample_rate / 2`。
+- `amplitude`：幅值，非负有限值。
+- `offset`：直流偏置，有限值。
+- `phase`：初相位，单位弧度，有限值。
 
-核心按目标架构构建，共享记录本身不区分位数，32 位和 64 位进程可以打开同一区域。每个进程必须加载匹配位数的库；Python 解释器、.NET 运行时、LabVIEW 和功能 DLL 之间的位数也必须一致。Python 绑定按解释器位数选择 `build/win32`、`build/win64`、`build/linux32` 或 `build/linux64`。
+生成结果写入共享区域并返回：
 
-32 位进程要映射完整数据区，因此跨位数使用时容量不能超过 32 位参与者的可用地址空间。详见 [C 接口约定](c-abi.md)。
+```text
+<MassData>Start:<N>;Size:<N>;DataType:1D DBL
+```
 
-## 原生功能动态库
+验证函数从 MassData 参数读取 `Size / 8` 个 DBL 并按以下顺序输出拟合结果：
 
-文件在 [example/5. multi-language/native/](../example/5.%20multi-language/native/)：
+```text
+[amplitude, frequency, phase, offset, residual]
+```
 
-- `csm_feature.h`：C/C++ 可包含的导出声明。
-- `csm_feature.c`：调用共享核心的实现。
+`frequency` 使用输入 `sample_rate` 换算为 Hz，`phase` 规范化到 `[-pi, pi]`，`residual` 为拟合残差的 RMS（与波形同单位）。验证接受带 `DataType:1D DBL` 或不带 DataType 的 MassData 参数；若参数带 DataType 但不等于 `1D DBL`，返回解析错误。数据长度不是 8 的倍数、样本不足 4 个或包含非有限值时返回解析错误。
+
+## 原生 C 功能库
+
+文件位于 [example/5. multi-language/native/](../example/5.%20multi-language/native/)：
+
+- `csm_feature.h`：导出声明与参数约定。
+- `csm_feature.c`：正弦波生成与验证实现。
+- `test_csm_feature.c`：测试程序源码。
+- `win32/`、`win64/`：已编译的功能库、测试程序和匹配位数的核心库：
+  - `csm_feature.dll`、`csm_feature.lib`
+  - `test_csm_feature.exe`
+  - `csm_massdata.dll`、`csm_massdata.lib`
 
 导出函数：
 
 | 函数 | 作用 |
 | --- | --- |
-| `csm_feature_write(data, data_size, argument, argument_cap)` | 写入字节并生成参数 |
-| `csm_feature_size(argument, data_size)` | 取得参数当前引用的字节数 |
-| `csm_feature_read(argument, data, data_cap, data_size)` | 读取参数引用的字节 |
+| `csm_feature_generate_sine(sample_count, sample_rate, frequency, amplitude, offset, phase, argument, argument_cap)` | 生成一帧正弦波写入 MassData，把参数字符串写入 `argument` 并返回状态码 |
+| `csm_feature_verify_sine(argument, sample_rate, amplitude, frequency, phase, offset, residual)` | 读取参数中的 DBL 波形，把拟合结果写入输出指针并返回状态码 |
 
-尺寸在导出接口中使用 `int32_t`，便于直接对应 LabVIEW 的 I32 端子；超过 `INT32_MAX` 时返回无效参数。返回值为共享核心的状态码，`0` 表示成功。
+`argument` 由调用方分配（通常使用 `CSM_MASSDATA_MAX_ARGUMENT_LEN` 即 256 字节），返回的参数以 NUL 结尾。返回值为共享核心状态码，`0` 表示成功；输出指针可以为空。尺寸使用 `int32_t`；CLFN 中参数类型直接对应 I32、Double 和字符串缓冲区。
 
-构建时链接共享核心，不能把核心源码一起编入功能库。以下命令以 Windows x64 为例，其他目标替换目录和工具链：
+本地构建可使用核心的 CMake 选项构建功能库和测试程序：
 
 ```powershell
-zig cc -target x86_64-windows-gnu -std=c11 -O2 -DCSM_FEATURE_BUILD `
-  "-Iaddons\MassData-Parameter\lib\include" "-Iexample\5. multi-language\native" -shared `
-  "example\5. multi-language\native\csm_feature.c" `
-  build\win64\libcsm_massdata.dll.a -o build\win64\csm_feature.dll `
-  -Wl,--out-implib,build\win64\libcsm_feature.dll.a
+cmake -S core -B build/core -A x64 -DBUILD_TESTING=ON -DCSM_BUILD_FEATURE_EXAMPLE=ON
+cmake --build build/core --config Release --target csm_feature test_csm_feature
 ```
 
-这里用 Zig 作为示例工具链，也可换成其他能链接核心导入库并生成 DLL 的 C/C++ 编译器。`csm_feature.dll` 加载时从同目录找到 `csm_massdata.dll`。32 位目标使用 `x86-windows-gnu` 和 `build\win32`。Linux 使用 `libcsm_feature.so`，链接时加入 `-Lbuild/linux64 -lcsm_massdata` 和 `-Wl,-rpath,$ORIGIN`。
-
-在 LabVIEW 中通过函数调用节点使用：
-
-- `data`、`argument` 是字节/字符串缓冲区；`argument` 和读取的 `data` 在调用前分配容量。
-- `data_size`、`data_cap`、`argument_cap` 用 I32 传值。
-- 输出长度通过 I32 指针输出。未知长度时先调用 `csm_feature_size`，再分配读取缓冲区。
-- 函数不保存状态；写入方把返回的参数交给另一个 VI，另一个 VI 调用读取函数。当前区域的生命周期规则仍然适用：如果所有持有区域的进程都退出，数据不再可读。
+Linux 构建时目标输出为 `libcsm_feature.so`，链接核心库并设置 `$ORIGIN` 的 RPATH。
 
 ## C# 功能程序集
 
-[example/5. multi-language/csharp/CsmFeature](../example/5.%20multi-language/csharp/CsmFeature/) 是可在 LabVIEW .NET 节点中加载的 `net8.0` 类库，提供：
+[example/5. multi-language/csharp/CsmFeature](../example/5.%20multi-language/csharp/CsmFeature/) 是直接通过 P/Invoke 调用 `csm_massdata` 的类库，目标框架为 `net48` 与 `net8.0`。公开类为 `CsmFeature.SineFeature`：
 
-- `WriteText(string)`、`ReadText(string)`
-- `WriteBytes(byte[])`、`ReadBytes(string)`
-
-它引用同目录下 [CsmMassData](../example/5.%20multi-language/csharp/CsmMassData/) 绑定，用法见该目录的 [README](../example/5.%20multi-language/csharp/README.md)。构建并准备运行时文件：
-
-```powershell
-dotnet build "example\5. multi-language\csharp\CsmFeature.Demo\CsmFeature.Demo.csproj"
+```csharp
+string argument = SineFeature.GenerateSineMassData(
+    512, 1000.0, 37.5, 2.25, -0.75, 0.4);
+double[] result = SineFeature.VerifySineMassData(argument, 1000.0);
+// result = [amplitude, frequency, phase, offset, residual]
 ```
 
-在 LabVIEW 中加载 `CsmFeature.dll` 时，确认同一目录或运行时搜索路径中存在 `CsmMassData.dll` 和与进程位数匹配的 `csm_massdata.dll`。绑定会从环境变量、当前应用目录和程序集目录查找核心库。LabVIEW 需要支持 .NET (Core) 8，例如 2025 Q1 及更高版本。
+参数无效或核心返回非零状态时抛出 `CsmFeatureException`，异常通过 `Status` 保存状态码。C# 功能库按位数和框架提供以下目录：
 
-命令行演示可验证两种使用方式：
+- `csharp/win32/net48/`
+- `csharp/win32/net8.0/`
+- `csharp/win64/net48/`
+- `csharp/win64/net8.0/`
 
-```powershell
-dotnet "example\5. multi-language\csharp\CsmFeature.Demo\bin\Debug\net8.0\CsmFeature.Demo.dll"
-dotnet "example\5. multi-language\csharp\CsmFeature.Demo\bin\Debug\net8.0\CsmFeature.Demo.dll" write c:\temp\a.arg "hello"
-dotnet "example\5. multi-language\csharp\CsmFeature.Demo\bin\Debug\net8.0\CsmFeature.Demo.dll" read c:\temp\a.arg
-```
+每个目录都包含 `CsmFeature.dll`、对应的测试程序（`CsmFeature.Test.exe` 或 `CsmFeature.Test.dll` 及运行时配置文件）和匹配位数的 `csm_massdata.dll`。LabVIEW 2017 等使用 .NET Framework 的 32 位环境选择 `win32/net48`；支持 .NET 8 的 64 位 LabVIEW 选择 `win64/net8.0`。C# 测试程序既可直接运行自测，也支持 `generate` 与 `verify` 命令行模式用于跨语言检查。
 
-## Python 与 Python Node
-
-[example/5. multi-language/python/csm_feature.py](../example/5.%20multi-language/python/csm_feature.py) 提供可由 Python Node 调用的函数：
-
-- `write_text(text)`、`read_text(argument)`
-- `write_bytes(data)`、`read_bytes(argument)`
-
-模块从自身目录导入同目录的 `csm_massdata.py` 绑定，用法见该目录的 [README](../example/5.%20multi-language/python/README.md)。Python 需要与核心库位数匹配，并能在 `CSM_MASSDATA_LIBRARY` 指定的位置、模块目录或源码仓库的 `build/<平台><位数>` 找到核心库。
-
-直接运行：
+构建 C# 功能库与测试程序：
 
 ```powershell
-python "example\5. multi-language\python\csm_feature.py"
+dotnet build "example\5. multi-language\csharp\CsmFeature.Test\CsmFeature.Test.csproj" -c Release -f net8.0 -p:PlatformTarget=x64
 ```
 
-命令行模式与 C# 演示一致：
+## Python 功能模块
+
+[example/5. multi-language/python/csm_feature.py](../example/5.%20multi-language/python/csm_feature.py) 直接使用 ctypes 调用 `csm_massdata`，不依赖示例外的绑定模块。可由 LabVIEW Python 节点调用的函数：
+
+- `generate_sine_massdata(sample_count, sample_rate, frequency, amplitude, offset, phase) -> str`
+- `verify_sine_massdata(argument, sample_rate) -> list[float]`，返回 `[amplitude, frequency, phase, offset, residual]`
+
+参数无效或核心返回非零状态时抛出 `CsmFeatureError`，异常的 `status` 属性保存核心状态码。模块按解释器位数查找同目录的 `python/win64/csm_massdata.dll` 或 `python/win32/csm_massdata.dll`，也可通过 `CSM_MASSDATA_LIBRARY` 指定核心库路径。
+
+测试脚本：
 
 ```powershell
-python "example\5. multi-language\python\csm_feature.py" write c:\temp\a.arg "hello"
-python "example\5. multi-language\python\csm_feature.py" write-hold c:\temp\a.arg c:\temp\a.done "hello"
-python "example\5. multi-language\python\csm_feature.py" read c:\temp\a.arg
+python "example\5. multi-language\python\test_csm_feature.py"
 ```
 
-Python Node 的 Python 进程如果是该 LabVIEW 实例派生的子进程，默认区域会自动一致；如果它由共享宿主或其他实例启动，需要给 Python 和 LabVIEW 两侧设置相同的 `CSM_MASSDATA_ARENA`。
+## 共享区域、生命周期与位数
 
-## 跨进程使用时注意生命周期
+所有语言调用同一共享核心。第一次调用核心时确定区域：
 
-独立的 `write` 命令写完就退出。若此时没有其他进程仍在使用该区域，区域会被销毁，随后启动的读进程拿不到数据。跨进程演示应使用 `write-hold` 让写进程等到读取完成，或由 LabVIEW 保持进程存活。写入参数只包含区域内的位置，不包含区域名，也不延长区域寿命。
+- LabVIEW 进程内加载的 DLL、C# 程序集和 Python 进程默认使用该 LabVIEW 实例的区域。
+- 独立 Python 或 .NET 程序默认按自身进程号隔离；跨进程共享时在所有参与者设置相同的 `CSM_MASSDATA_ARENA`。
+- 所有参与的进程、Python 解释器、.NET 运行时、LabVIEW 和功能库必须使用匹配的位数；每个平台目录中的 `csm_massdata.dll` 与该目录位数一致。
+- 如果所有持有区域的进程都退出，区域数据会被删除；跨进程测试应保持至少一个参与者存活，或使用相同的 LabVIEW 父进程。
 
-## 已做的验证
+参数只保存共享区域内的位置，不包含区域身份。生成函数每次都推进区域写游标，旧参数不检测覆盖或数据区替换；需要保留的波形应由调用方及时读取或复制。
 
-- 原生功能库写入后由 Python 绑定读取，以及 Python 写入后由原生功能库读取。
-- C# 与 Python 通过 `write-hold` 保持写进程存活，双向读取通过。
-- Windows x86 与 x64 核心之间的双向跨进程读取通过。
-- 在名为 `labview.exe` 的测试父进程下，无显式区域名的两个子进程解析到同一实例区域并完成双向读写，同位数和混合位数都通过。
-- C# 和 Python 各自的独立演示通过。
+## 跨语言测试
 
-以上验证覆盖原生功能库、Python 与 C# 绑定以及跨进程共享；LabVIEW 公开 VI 与 FGV 的接入方式见 [labview.md](labview.md)。
+`core/tests/test_examples.py` 会验证 Python、原生 C 与 C# 的各自测试，并执行 Python/native/C# 之间的双向生成与解析检查：
+
+```powershell
+python core\tests\test_examples.py `
+  --library example\5. multi-language\python\win64\csm_massdata.dll `
+  --native example\5. multi-language\native\win64\csm_feature.dll `
+  --csharp-test example\5. multi-language\csharp\win64\net8.0\CsmFeature.Test.dll
+```
+
+## 产物更新
+
+`.github/workflows/publish-core-libraries.yml` 在核心源码或上述示例源码变化时，在 Windows x86/x64 runner 上重新构建各语言产物、运行测试程序，并把核心库和示例产物提交到仓库对应目录：
+
+- `addons/MassData-Parameter/lib/<平台>/`
+- `example/5. multi-language/native/win32/`、`win64/`
+- `example/5. multi-language/csharp/win32/`、`win64/`
+- `example/5. multi-language/python/win32/`、`win64/`
+
+示例 DLL 和测试程序只在 Windows 上构建并提交；Linux CI 构建临时使用的核心库与原生示例用于测试，不提交 Linux 示例产物。

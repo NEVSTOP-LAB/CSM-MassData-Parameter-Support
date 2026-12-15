@@ -53,6 +53,9 @@ if(CSM_BUILD_FEATURE_EXAMPLE)
     "${CMAKE_CURRENT_SOURCE_DIR}/../example/5. multi-language/native")
   target_compile_definitions(csm_feature PRIVATE CSM_FEATURE_BUILD)
   target_link_libraries(csm_feature PRIVATE csm_massdata)
+  if(NOT WIN32)
+    target_link_libraries(csm_feature PRIVATE m)
+  endif()
   set_target_properties(csm_feature PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
@@ -62,6 +65,19 @@ if(CSM_BUILD_FEATURE_EXAMPLE)
       BUILD_RPATH "$ORIGIN"
       INSTALL_RPATH "$ORIGIN")
   endif()
+endif()
+
+if(CSM_BUILD_FEATURE_EXAMPLE)
+  add_executable(test_csm_feature
+    "${CMAKE_CURRENT_SOURCE_DIR}/../example/5. multi-language/native/test_csm_feature.c")
+  target_include_directories(test_csm_feature PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../example/5. multi-language/native")
+  target_link_libraries(test_csm_feature PRIVATE csm_feature csm_massdata)
+  if(NOT WIN32)
+    target_link_libraries(test_csm_feature PRIVATE m)
+  endif()
+  set_target_properties(test_csm_feature PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 endif()
 
 include(CTest)
@@ -145,11 +161,16 @@ if(BUILD_TESTING)
     target_include_directories(test_native_cpp PRIVATE
       "${CMAKE_CURRENT_SOURCE_DIR}/../example/5. multi-language/native")
     target_link_libraries(test_native_cpp PRIVATE csm_feature csm_massdata)
+    if(NOT WIN32)
+      target_link_libraries(test_native_cpp PRIVATE m)
+    endif()
     set_target_properties(test_native_cpp PROPERTIES
       CXX_STANDARD 17
       CXX_STANDARD_REQUIRED ON
       RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
     add_test(NAME native_cpp COMMAND "$<TARGET_FILE:test_native_cpp>")
     set_tests_properties(native_cpp PROPERTIES LABELS native)
+    add_test(NAME example_feature COMMAND "$<TARGET_FILE:test_csm_feature>")
+    set_tests_properties(example_feature PROPERTIES LABELS native)
   endif()
 endif()

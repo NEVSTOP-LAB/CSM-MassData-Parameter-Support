@@ -1,18 +1,18 @@
-#include "posix_feature.h"
 #include "csm_feature.h"
 
-#include <stdlib.h>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
 #if defined(_WIN32)
 #include <process.h>
-#define get_process_id _getpid
+#define CSM_FEATURE_GETPID _getpid
 #else
 #include <unistd.h>
-#define get_process_id getpid
+#define CSM_FEATURE_GETPID getpid
 #endif
 
 namespace {
@@ -23,93 +23,113 @@ int fail(const char *message)
     return 1;
 }
 
+double normalized_phase_difference(double left, double right)
+{
+    const double pi = 3.14159265358979323846;
+    double diff = std::fmod(left - right + pi, 2.0 * pi);
+    if (diff < 0.0) {
+        diff += 2.0 * pi;
+    }
+    return std::fabs(diff - pi);
+}
+
 } // namespace
 
 int main()
 {
+    constexpr int32_t sampleCount = 256;
+    constexpr double sampleRate = 1000.0;
+    constexpr double frequency = 50.0;
+    constexpr double amplitude = 1.5;
+    constexpr double offset = 0.25;
+    constexpr double phase = -0.6;
+    constexpr double tolerance = 1e-6;
+
     char arena[64];
     std::snprintf(arena, sizeof(arena), "native-cpp-test-%ld",
-                  static_cast<long>(get_process_id()));
+                  static_cast<long>(CSM_FEATURE_GETPID()));
 #if defined(_WIN32)
     _putenv_s("CSM_MASSDATA_ARENA", arena);
 #else
     setenv("CSM_MASSDATA_ARENA", arena, 1);
 #endif
 
-    if (CSM_ConfigMassDataParameterCacheSize(4096, 0) != CSM_MASSDATA_OK) {
+    if (CSM_ConfigMassDataParameterCacheSize(8192, 0) != CSM_MASSDATA_OK) {
         return fail("config failed");
     }
 
-    std::vector<std::uint8_t> payload(300);
-    for (std::size_t i = 0; i < payload.size(); ++i) {
-        payload[i] = static_cast<std::uint8_t>((i * 13u + 7u) & 0xFFu);
-    }
-
     char argument[CSM_MASSDATA_MAX_ARGUMENT_LEN];
-    int32_t status = csm_feature_write(
-        payload.data(),
-        static_cast<int32_t>(payload.size()),
-        argument,
+    int32_t status = csm_feature_generate_sine(
+        sampleCount, sampleRate, frequency, amplitude, offset, phase, argument,
         static_cast<int32_t>(sizeof(argument)));
     if (status != CSM_MASSDATA_OK) {
-        return fail("feature write failed");
+        return fail("generate sine failed");
     }
 
-    std::vector<std::uint8_t> restored(payload.size());
-    std::size_t restored_size = 0;
-    if (CSM_ConvertArgumentToMassData(argument, restored.data(), restored.size(),
-                                      &restored_size) != CSM_MASSDATA_OK ||
-        restored_size != payload.size() || restored != payload) {
-        return fail("feature write -> core read failed");
+    size_t size = 0;
+    if (CSM_MassDataResolveArgument(argument, &size) != CSM_MASSDATA_OK ||
+        size != static_cast<size_t>(sampleCount) * sizeof(double)) {
+        return fail("resolved size mismatch");
     }
-
-    std::vector<std::uint8_t> second(257);
-    for (std::size_t i = 0; i < second.size(); ++i) {
-        second[i] = static_cast<std::uint8_t>((i * 29u + 3u) & 0xFFu);
-    }
-    char second_argument[CSM_MASSDATA_MAX_ARGUMENT_LEN];
-    if (CSM_ConvertMassDataToArgumentWithDataType(
-            second.data(), second.size(), "1D U8", second_argument,
-            sizeof(second_argument)) != CSM_MASSDATA_OK) {
-        return fail("core write failed");
-    }
-
-    int32_t required = 0;
-    if (csm_feature_size(second_argument, &required) != CSM_MASSDATA_OK ||
-        required != static_cast<int32_t>(second.size())) {
-        return fail("feature size failed");
-    }
-    std::vector<std::uint8_t> read_back(static_cast<std::size_t>(required));
-    int32_t read_size = 0;
-    if (csm_feature_read(second_argument, read_back.data(), required, &read_size) !=
+    std::vector<double> restored(static_cast<size_t>(sampleCount));
+    size_t copied = 0;
+    if (CSM_ConvertArgumentToMassData(argument, restored.data(), size, &copied) !=
             CSM_MASSDATA_OK ||
-        read_size != required || read_back != second) {
-        return fail("core write -> feature read failed");
+        copied != size) {
+        return fail("read generated waveform failed");
     }
 
-    if (CSM_ConfigMassDataParameterCacheSize(64, 0) != CSM_MASSDATA_OK) {
-        return fail("small config failed");
+    const double omega = 6.283185307179586476925286766559 * frequency / sampleRate;
+    for (int32_t i = 0; i < sampleCount; ++i) {
+        double expected = offset + amplitude * std::sin(omega * static_cast<double>(i) + phase);
+        if (std::fabs(restored[static_cast<size_t>(i)] - expected) > 1e-12) {
+            return fail("generated sample mismatch");
+        }
     }
-    std::uint8_t small[8] = {1, 2, 3, 4, 5, 6, 7, 8};
-    char old_argument[CSM_MASSDATA_MAX_ARGUMENT_LEN];
-    if (csm_feature_write(small, sizeof(small), old_argument, sizeof(old_argument)) !=
-        CSM_MASSDATA_OK) {
-        return fail("small feature write failed");
+
+    double gotAmplitude = 0.0;
+    double gotFrequency = 0.0;
+    double gotPhase = 0.0;
+    double gotOffset = 0.0;
+    double residual = 0.0;
+    status = csm_feature_verify_sine(argument, sampleRate, &gotAmplitude,
+                                     &gotFrequency, &gotPhase, &gotOffset,
+                                     &residual);
+    if (status != CSM_MASSDATA_OK ||
+        std::fabs(gotAmplitude - amplitude) > tolerance ||
+        std::fabs(gotFrequency - frequency) > tolerance ||
+        std::fabs(gotOffset - offset) > tolerance ||
+        normalized_phase_difference(gotPhase, phase) > tolerance ||
+        residual > tolerance) {
+        return fail("verify sine mismatch");
     }
-    std::vector<std::uint8_t> filler(64, 0x5A);
-    char filler_argument[CSM_MASSDATA_MAX_ARGUMENT_LEN];
-    if (CSM_ConvertMassDataToArgument(filler.data(), filler.size(), filler_argument,
-                                      sizeof(filler_argument)) != CSM_MASSDATA_OK) {
-        return fail("filler write failed");
-    }
-    int32_t old_size = 0;
-    std::vector<std::uint8_t> overwritten(sizeof(small));
-    int32_t overwritten_size = 0;
-    if (csm_feature_size(old_argument, &old_size) != CSM_MASSDATA_OK ||
-        old_size != static_cast<int32_t>(sizeof(small)) ||
-        csm_feature_read(old_argument, overwritten.data(), old_size, &overwritten_size) != CSM_MASSDATA_OK ||
-        overwritten_size != old_size || overwritten != std::vector<std::uint8_t>(sizeof(small), 0x5A)) {
-        return fail("overwritten argument did not read current data");
+
+    {
+        std::vector<double> manual(static_cast<size_t>(sampleCount));
+        for (int32_t i = 0; i < sampleCount; ++i) {
+            manual[static_cast<size_t>(i)] =
+                offset + amplitude * std::sin(omega * static_cast<double>(i) + phase);
+        }
+        char manualArgument[CSM_MASSDATA_MAX_ARGUMENT_LEN];
+        status = static_cast<int32_t>(CSM_ConvertMassDataToArgumentWithDataType(
+            manual.data(), manual.size() * sizeof(double), "1D DBL", manualArgument,
+            sizeof(manualArgument)));
+        if (status != CSM_MASSDATA_OK) {
+            return fail("manual write failed");
+        }
+        std::memset(&gotAmplitude, 0, sizeof(gotAmplitude));
+        gotFrequency = gotPhase = gotOffset = residual = 0.0;
+        status = csm_feature_verify_sine(manualArgument, sampleRate, &gotAmplitude,
+                                         &gotFrequency, &gotPhase, &gotOffset,
+                                         &residual);
+        if (status != CSM_MASSDATA_OK ||
+            std::fabs(gotAmplitude - amplitude) > tolerance ||
+            std::fabs(gotFrequency - frequency) > tolerance ||
+            std::fabs(gotOffset - offset) > tolerance ||
+            normalized_phase_difference(gotPhase, phase) > tolerance ||
+            residual > tolerance) {
+            return fail("verify manual waveform mismatch");
+        }
     }
 
     std::printf("native C++ feature and core tests passed\n");

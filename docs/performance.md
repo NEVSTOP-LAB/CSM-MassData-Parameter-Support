@@ -34,7 +34,7 @@
 | 1 MiB | 8163.17 | 122.5 | 5345.25 | 187.1 |
 | 16 MiB | 8086.51 | 1978.6 | 7898.60 | 2025.7 |
 
-### C# 绑定
+### C# 测试包装（core/tests/csharp/CsmMassData）
 
 | 载荷 | 写入 MiB/s | 写入每次 µs | 读取 MiB/s | 读取每次 µs |
 | --- | ---: | ---: | ---: | ---: |
@@ -44,7 +44,7 @@
 | 1 MiB | 7494.99 | 133.4 | 2636.22 | 379.3 |
 | 16 MiB | 7843.10 | 2040.0 | 3678.59 | 4349.5 |
 
-### Python 绑定
+### Python 测试包装（core/tests/python/csm_massdata.py）
 
 | 载荷 | 写入 MiB/s | 写入每次 µs | 读取 MiB/s | 读取每次 µs |
 | --- | ---: | ---: | ---: | ---: |
@@ -98,7 +98,7 @@
 # C 核心，Windows 构建产物在 build/win64
 ./build/win64/bench_core.exe
 
-# Python 绑定
+# Python 测试包装
 python core/tests/bench_python.py --library build/win64/csm_massdata.dll
 
 # C# 检查程序

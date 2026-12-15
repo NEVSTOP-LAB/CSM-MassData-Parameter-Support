@@ -8,6 +8,13 @@ on:
       - 'core/src/**'
       - 'core/include/**'
       - 'core/CMakeLists.txt'
+      - 'example/5. multi-language/native/csm_feature.c'
+      - 'example/5. multi-language/native/csm_feature.h'
+      - 'example/5. multi-language/native/test_csm_feature.c'
+      - 'example/5. multi-language/csharp/CsmFeature/**'
+      - 'example/5. multi-language/csharp/CsmFeature.Test/**'
+      - 'example/5. multi-language/python/csm_feature.py'
+      - 'example/5. multi-language/python/test_csm_feature.py'
       - '.github/workflows/publish-core-libraries.yml'
 
 permissions:
@@ -27,7 +34,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Check core changes or first workflow publication
+      - name: Check core or example changes
         id: check
         shell: bash
         env:
@@ -39,10 +46,18 @@ jobs:
             base="$(git merge-base "$GITHUB_SHA" "origin/$DEFAULT_BRANCH")"
           fi
           if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-            echo 'Previous commit is unavailable; cannot check core changes.' >&2
+            echo 'Previous commit is unavailable; cannot check changes.' >&2
             exit 1
           fi
-          if ! git diff --quiet "$base" "$GITHUB_SHA" -- core/src core/include core/CMakeLists.txt || \
+          if ! git diff --quiet "$base" "$GITHUB_SHA" -- \
+              core/src core/include core/CMakeLists.txt \
+              'example/5. multi-language/native/csm_feature.c' \
+              'example/5. multi-language/native/csm_feature.h' \
+              'example/5. multi-language/native/test_csm_feature.c' \
+              'example/5. multi-language/csharp/CsmFeature' \
+              'example/5. multi-language/csharp/CsmFeature.Test' \
+              'example/5. multi-language/python/csm_feature.py' \
+              'example/5. multi-language/python/test_csm_feature.py' || \
              ! git cat-file -e "$base:.github/workflows/publish-core-libraries.yml" 2>/dev/null; then
             echo 'publish=true' >> "$GITHUB_OUTPUT"
           fi
@@ -73,19 +88,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-dotnet@v4
+        if: runner.os == 'Windows'
+        with:
+          dotnet-version: '8.0.x'
+
       - name: Configure (Windows)
         if: runner.os == 'Windows'
-        run: cmake -S core -B build/core -A ${{ matrix.cmake_arch }} -DBUILD_TESTING=ON
+        run: cmake -S core -B build/core -A ${{ matrix.cmake_arch }} -DBUILD_TESTING=ON -DCSM_BUILD_FEATURE_EXAMPLE=ON
 
       - name: Configure (Linux)
         if: runner.os == 'Linux'
-        run: cmake -S core -B build/core -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+        run: cmake -S core -B build/core -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCSM_BUILD_FEATURE_EXAMPLE=ON
 
       - name: Build
         run: cmake --build build/core --config Release --parallel
 
       - name: Test core behavior
-        run: ctest --test-dir build/core -C Release -R '^core_behavior$' --output-on-failure
+        run: ctest --test-dir build/core -C Release -R '^(core_behavior|native_cpp|example_feature)$' --output-on-failure
 
       - name: Prepare libraries
         shell: bash
@@ -102,10 +122,67 @@ jobs:
           fi
           tar -cf "${{ matrix.name }}.tar" -C package .
 
+      - name: Build example artifacts (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $arch = "${{ matrix.cmake_arch }}"
+          $dir = "${{ matrix.directory }}"
+          $platform = if ($arch -eq 'Win32') { 'x86' } else { 'x64' }
+          $nativeOut = "example/5. multi-language/native/$dir"
+          $pythonOut = "example/5. multi-language/python/$dir"
+          New-Item -ItemType Directory -Force -Path $nativeOut, $pythonOut | Out-Null
+
+          $runtime = (Get-ChildItem build/core -Recurse -Filter csm_massdata.dll | Select-Object -First 1).FullName
+          $feature = (Get-ChildItem build/core -Recurse -Filter csm_feature.dll | Select-Object -First 1).FullName
+          $featureTest = (Get-ChildItem build/core -Recurse -Filter test_csm_feature.exe | Select-Object -First 1).FullName
+          $coreLib = (Get-ChildItem build/core -Recurse -Filter csm_massdata.lib | Select-Object -First 1).FullName
+          $featureLib = (Get-ChildItem build/core -Recurse -Filter csm_feature.lib | Select-Object -First 1).FullName
+          Copy-Item -Force -Path $runtime, $feature, $featureTest, $coreLib, $featureLib -Destination $nativeOut
+          Copy-Item -Force -Path $runtime -Destination $pythonOut
+
+          & "$nativeOut/test_csm_feature.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          foreach ($tfm in @('net48', 'net8.0')) {
+            $stage = "example/5. multi-language/csharp/$dir/$tfm"
+            New-Item -ItemType Directory -Force -Path $stage | Out-Null
+            dotnet build "example/5. multi-language/csharp/CsmFeature.Test/CsmFeature.Test.csproj" -c Release -f $tfm "-p:PlatformTarget=$platform" -t:Rebuild --nologo
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $bin = "example/5. multi-language/csharp/CsmFeature.Test/bin/Release/$tfm"
+            Copy-Item -Force -Path (Join-Path $bin '*') -Destination $stage
+            Remove-Item -ErrorAction SilentlyContinue -Path (Join-Path $stage '*.pdb')
+            Copy-Item -Force -Path $runtime -Destination $stage
+            if ($tfm -eq 'net48') {
+              & "$stage/CsmFeature.Test.exe"
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            } elseif ($platform -eq 'x64') {
+              & dotnet "$stage/CsmFeature.Test.dll"
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }
+
+      - name: Package example artifacts (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          dir='${{ matrix.directory }}'
+          tar -cf "${{ matrix.name }}-examples.tar" \
+            "example/5. multi-language/native/$dir" \
+            "example/5. multi-language/csharp/$dir" \
+            "example/5. multi-language/python/$dir"
+
       - uses: actions/upload-artifact@v4
         with:
           name: core-library-${{ matrix.name }}
           path: ${{ matrix.name }}.tar
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: example-library-${{ matrix.name }}
+          path: ${{ matrix.name }}-examples.tar
           if-no-files-found: error
 
   publish:
@@ -125,24 +202,48 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      - name: Commit libraries
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: example-library-*
+          path: example-artifacts
+          merge-multiple: true
+
+      - name: Commit libraries and examples
         shell: bash
         run: |
-          if ! git diff --quiet "$GITHUB_SHA" HEAD -- core/src core/include core/CMakeLists.txt; then
-            echo 'Core sources changed since this build; skipping outdated libraries.'
+          if ! git diff --quiet "$GITHUB_SHA" HEAD -- \
+              core/src core/include core/CMakeLists.txt \
+              'example/5. multi-language/native/csm_feature.c' \
+              'example/5. multi-language/native/csm_feature.h' \
+              'example/5. multi-language/native/test_csm_feature.c' \
+              'example/5. multi-language/csharp/CsmFeature' \
+              'example/5. multi-language/csharp/CsmFeature.Test' \
+              'example/5. multi-language/python/csm_feature.py' \
+              'example/5. multi-language/python/test_csm_feature.py'; then
+            echo 'Sources changed since this build; skipping outdated artifacts.'
             exit 0
           fi
           for archive in artifacts/*.tar; do
             tar -xf "$archive" -C addons/MassData-Parameter/lib
           done
+          rm -rf \
+            "example/5. multi-language/native/win32" "example/5. multi-language/native/win64" \
+            "example/5. multi-language/csharp/win32" "example/5. multi-language/csharp/win64" \
+            "example/5. multi-language/python/win32" "example/5. multi-language/python/win64"
+          for archive in example-artifacts/*.tar; do
+            tar -xf "$archive" -C .
+          done
           git add addons/MassData-Parameter/lib/include/csm_massdata.h \
             addons/MassData-Parameter/lib/win32 addons/MassData-Parameter/lib/win64 \
-            addons/MassData-Parameter/lib/linux64 addons/MassData-Parameter/lib/linux-arm64
+            addons/MassData-Parameter/lib/linux64 addons/MassData-Parameter/lib/linux-arm64 \
+            "example/5. multi-language/native/win32" "example/5. multi-language/native/win64" \
+            "example/5. multi-language/csharp/win32" "example/5. multi-language/csharp/win64" \
+            "example/5. multi-language/python/win32" "example/5. multi-language/python/win64"
           if git diff --cached --quiet; then
-            echo 'Libraries are unchanged.'
+            echo 'Libraries and examples are unchanged.'
             exit 0
           fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'chore: update core libraries'
+          git commit -m 'chore: update core libraries and example artifacts'
           git push origin HEAD:"$GITHUB_REF_NAME"

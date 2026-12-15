@@ -25,7 +25,7 @@ import unittest
 
 os.environ.setdefault("CSM_MASSDATA_ARENA", f"python-test-{os.getpid()}")
 sys.path.insert(0, os.path.abspath(os.path.join(
-    os.path.dirname(__file__), "..", "..", "..", "example", "5. multi-language", "python")))
+    os.path.dirname(__file__))))
 
 from csm_massdata import (  # noqa: E402  (path manipulation must come first)
     CSM_MASSDATA_MAX_ARGUMENT_LEN,
