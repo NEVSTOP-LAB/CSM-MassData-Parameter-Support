@@ -9,6 +9,8 @@
 
 出错时抛出 `CsmFeatureException`，通过 `Status` 给出共享核心状态码。
 
+波形使用 LabVIEW 扁平化一维 DBL 数组格式：大端 I32 元素数，后接大端 IEEE 754 双精度值。
+
 LabVIEW 中使用 .NET 构造器节点加载 `CsmFeature.dll`，选择 `CsmFeature.LabViewSineFeature` 的无参构造器，然后将引用连接到调用节点，选择 `GenerateSineMassData` 或 `VerifySineMassData`。这两个方法也保留在静态类 `CsmFeature.SineFeature` 中。.NET 容器用于界面控件，不用于调用此普通类库。
 
 选择与 LabVIEW 位数和 .NET 运行时匹配的目录，并确保该目录中的 `csm_massdata.dll` 与加载程序集的进程位数一致。LabVIEW 2017 的 32 位 .NET Framework 环境安装 .NET Framework 4.8 后使用 `win32/net48`；支持 .NET 8 的较新 LabVIEW 使用对应位数的 `net8.0` 目录。

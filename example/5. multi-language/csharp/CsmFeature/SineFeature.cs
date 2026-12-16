@@ -192,21 +192,29 @@ public static class SineFeature
         double phase)
     {
         ValidateSineParameters(sampleCount, sampleRate, frequency, amplitude, offset, phase);
-        long byteCount = (long)sampleCount * sizeof(double);
+        long byteCount = sizeof(int) + (long)sampleCount * sizeof(double);
         if (byteCount > int.MaxValue)
         {
             throw new CsmFeatureException(InvalidArgument, "波形字节数超出当前运行时数组上限。");
         }
 
-        double[] samples = new double[sampleCount];
+        byte[] raw = new byte[(int)byteCount];
+        raw[0] = (byte)((uint)sampleCount >> 24);
+        raw[1] = (byte)((uint)sampleCount >> 16);
+        raw[2] = (byte)((uint)sampleCount >> 8);
+        raw[3] = (byte)sampleCount;
         double omega = 2.0 * Math.PI * frequency / sampleRate;
         for (int i = 0; i < sampleCount; ++i)
         {
-            samples[i] = offset + amplitude * Math.Sin(omega * i + phase);
+            double value = offset + amplitude * Math.Sin(omega * i + phase);
+            ulong bits = unchecked((ulong)BitConverter.DoubleToInt64Bits(value));
+            for (int byteIndex = 0; byteIndex < sizeof(double); ++byteIndex)
+            {
+                raw[sizeof(int) + i * sizeof(double) + byteIndex] =
+                    (byte)(bits >> (8 * (sizeof(double) - byteIndex - 1)));
+            }
         }
 
-        byte[] raw = new byte[(int)byteCount];
-        Buffer.BlockCopy(samples, 0, raw, 0, raw.Length);
         EnsureAbiVersion();
 
         byte[] dataType = Encoding.UTF8.GetBytes(DataType + "\0");
@@ -260,8 +268,8 @@ public static class SineFeature
         status = CSM_MassDataResolveArgument(argumentBytes, out size);
         ThrowIfError(status, "解析 MassData 参数失败");
         ulong sizeValue = (ulong)size;
-        if (sizeValue < (ulong)MinSamples * sizeof(double) ||
-            (sizeValue % sizeof(double)) != 0)
+        if (sizeValue < sizeof(int) + (ulong)MinSamples * sizeof(double) ||
+            ((sizeValue - sizeof(int)) % sizeof(double)) != 0)
         {
             throw new CsmFeatureException(ParseError, "MassData 数据不是有效的 1D DBL 波形。");
         }
@@ -279,11 +287,22 @@ public static class SineFeature
             throw new CsmFeatureException(Overwritten, "读取期间 MassData 数据大小发生变化。");
         }
 
-        int count = (int)(sizeValue / sizeof(double));
+        uint encodedCount = ((uint)raw[0] << 24) | ((uint)raw[1] << 16) |
+                            ((uint)raw[2] << 8) | raw[3];
+        int count = (int)((sizeValue - sizeof(int)) / sizeof(double));
+        if (encodedCount != (uint)count)
+        {
+            throw new CsmFeatureException(ParseError, "MassData 数组长度与数据不匹配。");
+        }
         double[] values = new double[count];
-        Buffer.BlockCopy(raw, 0, values, 0, raw.Length);
         for (int i = 0; i < count; ++i)
         {
+            ulong bits = 0;
+            for (int byteIndex = 0; byteIndex < sizeof(double); ++byteIndex)
+            {
+                bits = (bits << 8) | raw[sizeof(int) + i * sizeof(double) + byteIndex];
+            }
+            values[i] = BitConverter.Int64BitsToDouble(unchecked((long)bits));
             if (!IsFinite(values[i]))
             {
                 throw new CsmFeatureException(ParseError, "MassData 波形包含非有限值。");

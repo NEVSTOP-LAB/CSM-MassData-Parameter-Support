@@ -135,7 +135,7 @@ def _validate_generation(sample_count: int, sample_rate: float, frequency: float
         raise CsmFeatureError(CSM_MASSDATA_ERR_INVALID_ARG, "sample_count 必须是整数。")
     if sample_count < MIN_SAMPLES:
         raise CsmFeatureError(CSM_MASSDATA_ERR_INVALID_ARG, "sample_count 至少为 4。")
-    if sample_count > sys.maxsize // 8:
+    if sample_count > 0x7fffffff or sample_count > (sys.maxsize - 4) // 8:
         raise CsmFeatureError(CSM_MASSDATA_ERR_INVALID_ARG, "sample_count 超出有效范围。")
     values = (sample_rate, frequency, amplitude, offset, phase)
     if not all(isinstance(value, (int, float)) and not isinstance(value, bool)
@@ -166,7 +166,7 @@ def generate_sine_massdata(sample_count: int, sample_rate: float, frequency: flo
         float(offset) + float(amplitude) * math.sin(omega * i + float(phase))
         for i in range(sample_count)
     ]
-    raw = struct.pack(f"={sample_count}d", *values)
+    raw = struct.pack(f">i{sample_count}d", sample_count, *values)
     data_buffer = ctypes.create_string_buffer(raw, len(raw))
     data_type = (SINE_DATA_TYPE + "\0").encode("utf-8")
     argument = ctypes.create_string_buffer(MAX_ARGUMENT_LEN)
@@ -290,7 +290,7 @@ def verify_sine_massdata(argument: str, sample_rate: float) -> List[float]:
     size = ctypes.c_size_t()
     status = _lib.CSM_MassDataResolveArgument(text, ctypes.byref(size))
     _check_status(status, "解析 MassData 参数失败")
-    if size.value < MIN_SAMPLES * 8 or size.value % 8 != 0:
+    if size.value < 4 + MIN_SAMPLES * 8 or (size.value - 4) % 8 != 0:
         raise CsmFeatureError(CSM_MASSDATA_ERR_PARSE, "MassData 数据不是有效的 1D DBL 波形。")
     if size.value > _MAX_CACHE_SIZE:
         raise CsmFeatureError(CSM_MASSDATA_ERR_CACHE_TOO_SMALL, "MassData 数据超出缓存容量上限。")
@@ -309,8 +309,10 @@ def verify_sine_massdata(argument: str, sample_rate: float) -> List[float]:
     if copied.value != size.value:
         raise CsmFeatureError(CSM_MASSDATA_ERR_OVERWRITTEN, "读取期间 MassData 数据大小发生变化。")
 
-    count = size.value // 8
-    data = struct.unpack(f"={count}d", buffer.raw[:copied.value])
+    count = struct.unpack_from(">i", buffer.raw)[0]
+    if count < MIN_SAMPLES or count != (size.value - 4) // 8:
+        raise CsmFeatureError(CSM_MASSDATA_ERR_PARSE, "MassData 数组长度与数据不匹配。")
+    data = struct.unpack_from(f">{count}d", buffer.raw, 4)
     if not all(_is_finite(value) for value in data):
         raise CsmFeatureError(CSM_MASSDATA_ERR_PARSE, "MassData 波形包含非有限值。")
 

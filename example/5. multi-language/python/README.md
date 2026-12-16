@@ -7,6 +7,8 @@
 
 出错时抛出 `CsmFeatureError`，通过 `status` 给出共享核心状态码。模块按解释器位数优先查找同目录的 `win32/csm_massdata.dll` 或 `win64/csm_massdata.dll`；也可通过 `CSM_MASSDATA_LIBRARY` 指定核心库路径，或用 `CSM_MASSDATA_ARENA` 指定共享区域。
 
+波形使用 LabVIEW 扁平化一维 DBL 数组格式：大端 I32 元素数，后接大端 IEEE 754 双精度值。
+
 运行测试：
 
 ```powershell

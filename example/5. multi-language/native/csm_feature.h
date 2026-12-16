@@ -47,11 +47,12 @@ CSM_FEATURE_API int32_t csm_feature_generate_sine(int32_t sample_count,
 /*
  * 从 MassData 参数读取 1D DBL 波形，拟合正弦波参数。
  *
+ * 数据采用 LabVIEW 扁平化数组格式：大端 I32 元素数及大端 DBL 元素。
  * argument 可为带 DataType:1D DBL 或不带 DataType 的参数；若带 DataType，
  * 仅接受 1D DBL。sample_rate 用于把归一化频率换算为 Hz。
  * amplitude/frequency/phase/offset/residual 均可为空指针；residual 为拟合残差
  * 的 RMS（与波形同单位）。phase 规范化到 [-pi, pi]。
- * 返回共享核心状态码；数据长度不是 8 的倍数、不足 4 个样本、包含非有限值或
+ * 返回共享核心状态码；数组长度与数据不匹配、不足 4 个样本、包含非有限值或
  * 拟合失败时返回 ERR_PARSE，调用参数无效时返回 ERR_INVALID_ARG。
  */
 CSM_FEATURE_API int32_t csm_feature_verify_sine(const char *argument,

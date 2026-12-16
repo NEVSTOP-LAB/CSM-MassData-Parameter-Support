@@ -91,19 +91,30 @@ int main(void)
     }
 
     {
-        double raw[TEST_SAMPLE_COUNT];
+        unsigned char raw[4 + TEST_SAMPLE_COUNT * 8];
         double omega = 6.283185307179586476925286766559 * TEST_FREQUENCY /
                        TEST_SAMPLE_RATE;
         char plain_argument[CSM_MASSDATA_MAX_ARGUMENT_LEN];
         size_t i;
+        raw[0] = 0;
+        raw[1] = 0;
+        raw[2] = 2;
+        raw[3] = 0;
         for (i = 0; i < TEST_SAMPLE_COUNT; ++i) {
-            raw[i] = TEST_OFFSET +
-                     TEST_AMPLITUDE * sin(omega * (double)i + TEST_PHASE);
+            double value = TEST_OFFSET +
+                           TEST_AMPLITUDE * sin(omega * (double)i + TEST_PHASE);
+            uint64_t bits;
+            size_t byte_index;
+            memcpy(&bits, &value, sizeof(bits));
+            for (byte_index = 0; byte_index < sizeof(bits); ++byte_index) {
+                raw[4 + i * sizeof(bits) + byte_index] =
+                    (unsigned char)(bits >> (8u * (sizeof(bits) - byte_index - 1u)));
+            }
         }
         status = (int32_t)CSM_ConvertMassDataToArgument(
             raw, sizeof(raw), plain_argument, sizeof(plain_argument));
         if (status != CSM_MASSDATA_OK) {
-            return fail("core write plain DBL failed");
+            return fail("core write flattened DBL failed");
         }
         amplitude = frequency = phase = offset = residual = 0.0;
         status = csm_feature_verify_sine(plain_argument, TEST_SAMPLE_RATE,
@@ -115,9 +126,18 @@ int main(void)
             fabs(offset - TEST_OFFSET) > TEST_TOLERANCE ||
             normalized_phase_difference(phase, TEST_PHASE) > TEST_TOLERANCE ||
             residual > TEST_TOLERANCE) {
-            return fail("verify sine accepted plain DBL mismatch");
+            return fail("verify sine rejected flattened DBL");
         }
 
+        raw[3] = 1;
+        status = (int32_t)CSM_ConvertMassDataToArgument(
+            raw, sizeof(raw), plain_argument, sizeof(plain_argument));
+        if (status != CSM_MASSDATA_OK ||
+            csm_feature_verify_sine(plain_argument, TEST_SAMPLE_RATE, NULL,
+                                    NULL, NULL, NULL, NULL) != CSM_MASSDATA_ERR_PARSE) {
+            return fail("verify sine accepted inconsistent array length");
+        }
+        raw[3] = 0;
         status = (int32_t)CSM_ConvertMassDataToArgumentWithDataType(
             raw, sizeof(raw), "1D U8", plain_argument, sizeof(plain_argument));
         if (status != CSM_MASSDATA_OK) {

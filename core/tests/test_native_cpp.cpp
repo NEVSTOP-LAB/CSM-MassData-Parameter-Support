@@ -69,21 +69,30 @@ int main()
 
     size_t size = 0;
     if (CSM_MassDataResolveArgument(argument, &size) != CSM_MASSDATA_OK ||
-        size != static_cast<size_t>(sampleCount) * sizeof(double)) {
+        size != 4u + static_cast<size_t>(sampleCount) * sizeof(double)) {
         return fail("resolved size mismatch");
     }
-    std::vector<double> restored(static_cast<size_t>(sampleCount));
+    std::vector<uint8_t> restored(size);
     size_t copied = 0;
     if (CSM_ConvertArgumentToMassData(argument, restored.data(), size, &copied) !=
             CSM_MASSDATA_OK ||
         copied != size) {
         return fail("read generated waveform failed");
     }
+    if (restored[0] != 0 || restored[1] != 0 || restored[2] != 1 || restored[3] != 0) {
+        return fail("flattened array header mismatch");
+    }
 
     const double omega = 6.283185307179586476925286766559 * frequency / sampleRate;
     for (int32_t i = 0; i < sampleCount; ++i) {
         double expected = offset + amplitude * std::sin(omega * static_cast<double>(i) + phase);
-        if (std::fabs(restored[static_cast<size_t>(i)] - expected) > 1e-12) {
+        uint64_t bits = 0;
+        for (size_t byteIndex = 0; byteIndex < sizeof(bits); ++byteIndex) {
+            bits = (bits << 8) | restored[4u + static_cast<size_t>(i) * 8u + byteIndex];
+        }
+        double value;
+        std::memcpy(&value, &bits, sizeof(value));
+        if (std::fabs(value - expected) > 1e-12) {
             return fail("generated sample mismatch");
         }
     }
@@ -106,14 +115,20 @@ int main()
     }
 
     {
-        std::vector<double> manual(static_cast<size_t>(sampleCount));
+        std::vector<uint8_t> manual(size);
+        manual[2] = 1;
         for (int32_t i = 0; i < sampleCount; ++i) {
-            manual[static_cast<size_t>(i)] =
-                offset + amplitude * std::sin(omega * static_cast<double>(i) + phase);
+            double value = offset + amplitude * std::sin(omega * static_cast<double>(i) + phase);
+            uint64_t bits;
+            std::memcpy(&bits, &value, sizeof(bits));
+            for (size_t byteIndex = 0; byteIndex < sizeof(bits); ++byteIndex) {
+                manual[4u + static_cast<size_t>(i) * 8u + byteIndex] =
+                    static_cast<uint8_t>(bits >> (8u * (sizeof(bits) - byteIndex - 1u)));
+            }
         }
         char manualArgument[CSM_MASSDATA_MAX_ARGUMENT_LEN];
         status = static_cast<int32_t>(CSM_ConvertMassDataToArgumentWithDataType(
-            manual.data(), manual.size() * sizeof(double), "1D DBL", manualArgument,
+            manual.data(), manual.size(), "1D DBL", manualArgument,
             sizeof(manualArgument)));
         if (status != CSM_MASSDATA_OK) {
             return fail("manual write failed");

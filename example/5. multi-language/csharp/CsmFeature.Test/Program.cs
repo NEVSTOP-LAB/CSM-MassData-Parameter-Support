@@ -61,6 +61,11 @@ internal static class Program
                 "<amplitude> <offset> <phase>]");
             return 2;
         }
+        catch (CsmFeatureException exception)
+        {
+            Console.Error.WriteLine($"CsmFeatureException status={exception.Status}: {exception.Message}");
+            return 1;
+        }
         catch (Exception exception)
         {
             Console.Error.WriteLine(exception);

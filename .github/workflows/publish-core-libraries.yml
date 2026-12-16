@@ -173,6 +173,16 @@ jobs:
             }
           }
 
+      - name: Test example formats (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = '${{ matrix.directory }}'
+          python core/tests/test_examples.py `
+            --library "example/5. multi-language/native/$dir/csm_massdata.dll" `
+            --native "example/5. multi-language/native/$dir/csm_feature.dll" `
+            --csharp-test "example/5. multi-language/csharp/$dir/net48/CsmFeature.Test.exe"
+
       - name: Package example artifacts (Windows)
         if: runner.os == 'Windows'
         shell: bash

@@ -11,6 +11,28 @@
 #define CSM_FEATURE_PI 3.14159265358979323846
 #define CSM_FEATURE_TWO_PI 6.283185307179586476925286766559
 #define CSM_FEATURE_DOUBLE_SIZE sizeof(double)
+#define CSM_FEATURE_ARRAY_HEADER_SIZE 4u
+
+_Static_assert(sizeof(double) == 8, "DBL requires an 8-byte double");
+
+static void csm_feature_write_big_endian(unsigned char *buffer, uint64_t value, size_t size)
+{
+    size_t index;
+    for (index = 0; index < size; ++index) {
+        buffer[size - index - 1u] = (unsigned char)(value & 0xffu);
+        value >>= 8;
+    }
+}
+
+static uint64_t csm_feature_read_big_endian(const unsigned char *buffer, size_t size)
+{
+    uint64_t value = 0;
+    size_t index;
+    for (index = 0; index < size; ++index) {
+        value = (value << 8) | buffer[index];
+    }
+    return value;
+}
 
 static int csm_feature_is_finite(double value)
 {
@@ -28,7 +50,8 @@ static int32_t csm_feature_validate_sine_parameters(int32_t sample_count,
         return CSM_MASSDATA_ERR_INVALID_ARG;
     }
     if ((uint64_t)sample_count >
-        (uint64_t)SIZE_MAX / (uint64_t)CSM_FEATURE_DOUBLE_SIZE) {
+        ((uint64_t)SIZE_MAX - CSM_FEATURE_ARRAY_HEADER_SIZE) /
+            (uint64_t)CSM_FEATURE_DOUBLE_SIZE) {
         return CSM_MASSDATA_ERR_INVALID_ARG;
     }
     if (!csm_feature_is_finite(sample_rate) || sample_rate <= 0.0) {
@@ -261,7 +284,7 @@ int32_t csm_feature_generate_sine(int32_t sample_count,
                                   int32_t argument_cap)
 {
     int32_t status;
-    double *data;
+    unsigned char *data;
     size_t data_size;
     double omega;
     size_t i;
@@ -276,15 +299,20 @@ int32_t csm_feature_generate_sine(int32_t sample_count,
         return status;
     }
 
-    data_size = (size_t)sample_count * CSM_FEATURE_DOUBLE_SIZE;
-    data = (double *)malloc(data_size);
+    data_size = CSM_FEATURE_ARRAY_HEADER_SIZE + (size_t)sample_count * CSM_FEATURE_DOUBLE_SIZE;
+    data = (unsigned char *)malloc(data_size);
     if (data == NULL) {
         return CSM_MASSDATA_ERR_NO_MEMORY;
     }
 
     omega = CSM_FEATURE_TWO_PI * frequency / sample_rate;
+    csm_feature_write_big_endian(data, (uint32_t)sample_count, CSM_FEATURE_ARRAY_HEADER_SIZE);
     for (i = 0; i < (size_t)sample_count; ++i) {
-        data[i] = offset + amplitude * sin(omega * (double)i + phase);
+        double value = offset + amplitude * sin(omega * (double)i + phase);
+        uint64_t bits;
+        memcpy(&bits, &value, sizeof(bits));
+        csm_feature_write_big_endian(data + CSM_FEATURE_ARRAY_HEADER_SIZE + i * sizeof(bits),
+                                     bits, sizeof(bits));
     }
 
     status = (int32_t)CSM_ConvertMassDataToArgumentWithDataType(
@@ -307,6 +335,7 @@ int32_t csm_feature_verify_sine(const char *argument,
     size_t size = 0;
     size_t copied = 0;
     double *data;
+    unsigned char *raw;
     size_t count;
     int32_t result;
     size_t i;
@@ -331,32 +360,48 @@ int32_t csm_feature_verify_sine(const char *argument,
     if (status != CSM_MASSDATA_OK) {
         return (int32_t)status;
     }
-    if (size < (size_t)CSM_FEATURE_SINE_MIN_SAMPLES * CSM_FEATURE_DOUBLE_SIZE ||
-        (size % CSM_FEATURE_DOUBLE_SIZE) != 0u) {
+    if (size < CSM_FEATURE_ARRAY_HEADER_SIZE +
+                   (size_t)CSM_FEATURE_SINE_MIN_SAMPLES * CSM_FEATURE_DOUBLE_SIZE ||
+        ((size - CSM_FEATURE_ARRAY_HEADER_SIZE) % CSM_FEATURE_DOUBLE_SIZE) != 0u) {
         return CSM_MASSDATA_ERR_PARSE;
     }
 
-    data = (double *)malloc(size);
-    if (data == NULL) {
+    raw = (unsigned char *)malloc(size);
+    if (raw == NULL) {
         return CSM_MASSDATA_ERR_NO_MEMORY;
     }
-    status = CSM_ConvertArgumentToMassData(argument, data, size, &copied);
+    status = CSM_ConvertArgumentToMassData(argument, raw, size, &copied);
     if (status != CSM_MASSDATA_OK) {
-        free(data);
+        free(raw);
         return (int32_t)status;
     }
     if (copied != size) {
-        free(data);
+        free(raw);
         return CSM_MASSDATA_ERR_OVERWRITTEN;
     }
 
-    count = size / CSM_FEATURE_DOUBLE_SIZE;
+    count = (size - CSM_FEATURE_ARRAY_HEADER_SIZE) / CSM_FEATURE_DOUBLE_SIZE;
+    if (csm_feature_read_big_endian(raw, CSM_FEATURE_ARRAY_HEADER_SIZE) != count ||
+        count > INT32_MAX) {
+        free(raw);
+        return CSM_MASSDATA_ERR_PARSE;
+    }
+    data = (double *)malloc(count * sizeof(double));
+    if (data == NULL) {
+        free(raw);
+        return CSM_MASSDATA_ERR_NO_MEMORY;
+    }
     for (i = 0; i < count; ++i) {
+        uint64_t bits = csm_feature_read_big_endian(
+            raw + CSM_FEATURE_ARRAY_HEADER_SIZE + i * sizeof(bits), sizeof(bits));
+        memcpy(&data[i], &bits, sizeof(bits));
         if (!csm_feature_is_finite(data[i])) {
+            free(raw);
             free(data);
             return CSM_MASSDATA_ERR_PARSE;
         }
     }
+    free(raw);
 
     result = csm_feature_analyze_wave(data, count, sample_rate, amplitude,
                                       frequency, phase, offset, residual);

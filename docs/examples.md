@@ -30,13 +30,15 @@ x[i] = offset + amplitude * sin(2 * pi * frequency * i / sample_rate + phase)
 <MassData>Start:<N>;Size:<N>;DataType:1D DBL
 ```
 
-验证函数从 MassData 参数读取 `Size / 8` 个 DBL 并按以下顺序输出拟合结果：
+MassData 数据采用 LabVIEW `Flatten To String` 的一维 DBL 数组格式：前 4 字节是大端有符号 I32 元素数，后面是逐个排列的大端 IEEE 754 双精度值。数据总长度为 `4 + 8 * 元素数`。示例不解析不带数组长度头的裸 DBL 字节。
+
+验证函数读取数组并按以下顺序输出拟合结果：
 
 ```text
 [amplitude, frequency, phase, offset, residual]
 ```
 
-`frequency` 使用输入 `sample_rate` 换算为 Hz，`phase` 规范化到 `[-pi, pi]`，`residual` 为拟合残差的 RMS（与波形同单位）。验证接受带 `DataType:1D DBL` 或不带 DataType 的 MassData 参数；若参数带 DataType 但不等于 `1D DBL`，返回解析错误。数据长度不是 8 的倍数、样本不足 4 个或包含非有限值时返回解析错误。
+`frequency` 使用输入 `sample_rate` 换算为 Hz，`phase` 规范化到 `[-pi, pi]`，`residual` 为拟合残差的 RMS（与波形同单位）。验证接受带 `DataType:1D DBL` 或不带 DataType 的 MassData 参数；若类型不匹配、数组头与数据长度不一致、样本不足 4 个或包含非有限值，返回解析错误。
 
 ## 原生 C 功能库
 

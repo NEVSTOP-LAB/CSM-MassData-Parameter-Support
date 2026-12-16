@@ -8,6 +8,7 @@ import ctypes
 import math
 import os
 import pathlib
+import struct
 import subprocess
 import sys
 import tempfile
@@ -138,13 +139,35 @@ def main() -> int:
     os.environ["CSM_MASSDATA_LIBRARY"] = str(library)
     os.environ["CSM_MASSDATA_ARENA"] = f"examples-test-{os.getpid()}"
     sys.path.insert(0, str(PYTHON_DIR))
+    sys.path.insert(0, str(ROOT / "core" / "tests" / "python"))
     import csm_feature  # noqa: E402
+    import csm_massdata  # noqa: E402
 
     expected = DEFAULT_CASE
     sample_count, sample_rate, frequency, amplitude, offset, phase = expected
+    samples = [offset + amplitude * math.sin(2.0 * math.pi * frequency * index /
+                                            sample_rate + phase)
+               for index in range(sample_count)]
+    labview_data = struct.pack(f">i{sample_count}d", sample_count, *samples)
+
+    def check_labview_bytes(argument: str, label: str) -> None:
+        status, data = csm_massdata.CSM_ConvertArgumentToMassData(argument)
+        if status != 0 or len(data) != len(labview_data):
+            raise AssertionError(f"{label}: wrong flattened data size: {status}, {len(data)}")
+        if data[:4] != struct.pack(">i", sample_count):
+            raise AssertionError(f"{label}: wrong LabVIEW array header")
+        values = struct.unpack_from(f">{sample_count}d", data, 4)
+        if any(abs(actual - reference) > 1e-12 for actual, reference in zip(values, samples)):
+            raise AssertionError(f"{label}: wrong LabVIEW DBL data")
+
+    status, labview_argument = csm_massdata.CSM_ConvertMassDataToArgumentWithDataType(
+        labview_data, "1D DBL")
+    if status != 0:
+        raise AssertionError(f"LabVIEW fixture write failed: {status}")
 
     # Python 自测
     python_argument = csm_feature.generate_sine_massdata(*expected)
+    check_labview_bytes(python_argument, "Python")
     if ";DataType:1D DBL" not in python_argument:
         raise AssertionError("Python 生成的参数缺少 DataType")
     check_parameters(
@@ -161,10 +184,13 @@ def main() -> int:
         "Python plain",
     )
     print("Python plain parameter passed")
+    check_parameters(csm_feature.verify_sine_massdata(labview_argument, sample_rate),
+                     expected, "LabVIEW -> Python")
 
     # 原生 DLL 自测与跨语言
     native = load_native(native_path)
     native_argument = native_generate(native, expected)
+    check_labview_bytes(native_argument, "native")
     check_parameters(native_verify(native, native_argument, sample_rate), expected,
                      "native self")
     check_parameters(
@@ -182,6 +208,8 @@ def main() -> int:
         expected,
         "Python plain -> native",
     )
+    check_parameters(native_verify(native, labview_argument, sample_rate),
+                     expected, "LabVIEW -> native")
     print("Python <-> native passed")
 
     env = os.environ.copy()
@@ -222,6 +250,12 @@ def main() -> int:
         )
         print("native -> C# passed")
 
+        argument_file = directory / "labview.arg"
+        argument_file.write_text(labview_argument, encoding="ascii")
+        output = run_csharp(csharp_base + ["verify", str(argument_file), repr(sample_rate)], env)
+        check_parameters([float(value) for value in output.strip().split(",")],
+                 expected, "LabVIEW -> C#")
+
         argument_file = directory / "csharp.arg"
         run_csharp(
             csharp_base
@@ -238,6 +272,7 @@ def main() -> int:
             env,
         )
         csharp_argument = argument_file.read_text(encoding="ascii")
+        check_labview_bytes(csharp_argument, "C#")
         check_parameters(
             csm_feature.verify_sine_massdata(csharp_argument, sample_rate),
             expected,
@@ -250,6 +285,30 @@ def main() -> int:
             "C# -> native",
         )
         print("C# -> native passed")
+
+        for invalid_data in (struct.pack(">i", sample_count - 1) + labview_data[4:],
+                             labview_data[:-1], struct.pack(">i", -1) + labview_data[4:]):
+            status, invalid_argument = csm_massdata.CSM_ConvertMassDataToArgument(invalid_data)
+            if status != 0:
+                raise AssertionError(f"invalid fixture write failed: {status}")
+            try:
+                csm_feature.verify_sine_massdata(invalid_argument, sample_rate)
+            except csm_feature.CsmFeatureError as error:
+                if error.status != csm_feature.CSM_MASSDATA_ERR_PARSE:
+                    raise
+            else:
+                raise AssertionError("Python accepted invalid flattened array")
+            output_values = [ctypes.c_double() for _ in range(5)]
+            if native.csm_feature_verify_sine(
+                    invalid_argument.encode("ascii"), sample_rate,
+                    *[ctypes.byref(value) for value in output_values]) != -3:
+                raise AssertionError("native accepted invalid flattened array")
+            argument_file.write_text(invalid_argument, encoding="ascii")
+            result = subprocess.run(
+                csharp_base + ["verify", str(argument_file), repr(sample_rate)],
+                env=env, capture_output=True, text=True, timeout=30)
+            if result.returncode == 0 or "CsmFeatureException status=-3:" not in result.stderr:
+                raise AssertionError(f"C# did not reject invalid flattened array: {result.stderr}")
 
     return 0
 

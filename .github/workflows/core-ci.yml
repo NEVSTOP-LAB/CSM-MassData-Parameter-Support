@@ -46,7 +46,6 @@ jobs:
           architecture: ${{ matrix.python_arch || '' }}
 
       - uses: actions/setup-dotnet@v4
-        if: matrix.name != 'windows-x86'
         with:
           dotnet-version: '8.0.x'
 
@@ -101,7 +100,12 @@ jobs:
           "CSM_MASSDATA_LIBRARY=$library" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "CSM_FEATURE_LIBRARY=$feature" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "CSM_BENCH_CORE=$bench" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "CSM_CSHARP_TEST=example/5. multi-language/csharp/CsmFeature.Test/bin/Release/net8.0/CsmFeature.Test.dll" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $csharpTest = if ('${{ matrix.name }}' -eq 'windows-x86') {
+            'example/5. multi-language/csharp/CsmFeature.Test/bin/Release/net48/CsmFeature.Test.exe'
+          } else {
+            'example/5. multi-language/csharp/CsmFeature.Test/bin/Release/net8.0/CsmFeature.Test.dll'
+          }
+          "CSM_CSHARP_TEST=$csharpTest" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Python binding tests
         run: python core/tests/python/test_csm_massdata.py
@@ -112,12 +116,15 @@ jobs:
           dotnet build "example/5. multi-language/csharp/CsmFeature.Test/CsmFeature.Test.csproj" -c Release -f net8.0 --nologo
           dotnet build core/tests/csharp/CsmMassDataCheck.csproj -c Release --nologo
 
+      - name: .NET x86 example build
+        if: matrix.name == 'windows-x86'
+        run: dotnet build "example/5. multi-language/csharp/CsmFeature.Test/CsmFeature.Test.csproj" -c Release -f net48 -p:PlatformTarget=x86 -t:Rebuild --nologo
+
       - name: .NET tests
         if: matrix.name != 'windows-x86'
         run: dotnet test core/tests/csharp/mstest/CsmMassData.Tests.sln -c Release --nologo
 
       - name: Example cross-language checks
-        if: matrix.name != 'windows-x86'
         run: python core/tests/test_examples.py
 
       - name: Benchmarks
