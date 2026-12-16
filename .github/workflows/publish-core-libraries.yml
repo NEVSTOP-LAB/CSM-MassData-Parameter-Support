@@ -75,6 +75,7 @@ jobs:
             os: windows-latest
             cmake_arch: Win32
             directory: win32
+            python_arch: x86
           - name: windows-x64
             os: windows-latest
             cmake_arch: x64
@@ -88,6 +89,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: ${{ matrix.python_arch || '' }}
+
       - uses: actions/setup-dotnet@v4
         if: runner.os == 'Windows'
         with:
@@ -95,7 +101,9 @@ jobs:
 
       - name: Configure (Windows)
         if: runner.os == 'Windows'
-        run: cmake -S core -B build/core -A ${{ matrix.cmake_arch }} -DBUILD_TESTING=ON -DCSM_BUILD_FEATURE_EXAMPLE=ON
+        run: |
+          $python = (Get-Command python).Source
+          cmake -S core -B build/core -A ${{ matrix.cmake_arch }} -DBUILD_TESTING=ON -DCSM_BUILD_FEATURE_EXAMPLE=ON "-DPython3_EXECUTABLE=$python"
 
       - name: Configure (Linux)
         if: runner.os == 'Linux'
@@ -105,7 +113,10 @@ jobs:
         run: cmake --build build/core --config Release --parallel
 
       - name: Test core behavior
-        run: ctest --test-dir build/core -C Release -R '^(core_behavior|native_cpp|example_feature)$' --output-on-failure
+        run: ctest --test-dir build/core -C Release -R '^(core_behavior|native_cpp|example_feature|multiple_libraries_native)$' --output-on-failure
+
+      - name: Test multiple library copies
+        run: ctest --test-dir build/core -C Release -R '^multiple_libraries$' --output-on-failure
 
       - name: Prepare libraries
         shell: bash

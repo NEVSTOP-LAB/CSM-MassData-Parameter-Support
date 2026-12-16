@@ -29,6 +29,11 @@ jobs:
             name: linux-arm64
           - os: windows-latest
             name: windows-x64
+            cmake_arch: x64
+          - os: windows-latest
+            name: windows-x86
+            cmake_arch: Win32
+            python_arch: x86
     runs-on: ${{ matrix.os }}
     env:
       PYTHONIOENCODING: utf-8
@@ -38,8 +43,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          architecture: ${{ matrix.python_arch || '' }}
 
       - uses: actions/setup-dotnet@v4
+        if: matrix.name != 'windows-x86'
         with:
           dotnet-version: '8.0.x'
 
@@ -51,7 +58,9 @@ jobs:
 
       - name: Configure core (Windows)
         if: runner.os == 'Windows'
-        run: cmake -S core -B build/core -A x64 -DBUILD_TESTING=ON -DCSM_BUILD_FEATURE_EXAMPLE=ON
+        run: |
+          $python = (Get-Command python).Source
+          cmake -S core -B build/core -A ${{ matrix.cmake_arch }} -DBUILD_TESTING=ON -DCSM_BUILD_FEATURE_EXAMPLE=ON "-DPython3_EXECUTABLE=$python"
 
       - name: Build core
         run: cmake --build build/core --config Release --parallel
@@ -98,17 +107,21 @@ jobs:
         run: python core/tests/python/test_csm_massdata.py
 
       - name: .NET build
+        if: matrix.name != 'windows-x86'
         run: |
           dotnet build "example/5. multi-language/csharp/CsmFeature.Test/CsmFeature.Test.csproj" -c Release -f net8.0 --nologo
           dotnet build core/tests/csharp/CsmMassDataCheck.csproj -c Release --nologo
 
       - name: .NET tests
+        if: matrix.name != 'windows-x86'
         run: dotnet test core/tests/csharp/mstest/CsmMassData.Tests.sln -c Release --nologo
 
       - name: Example cross-language checks
+        if: matrix.name != 'windows-x86'
         run: python core/tests/test_examples.py
 
       - name: Benchmarks
+        if: matrix.name != 'windows-x86'
         run: python core/tests/run_benchmarks.py --csharp-check core/tests/csharp/bin/Release/net8.0/CsmMassDataCheck.dll --output-dir benchmark-results
 
       - name: Cross-process contention benchmark (Linux)
@@ -116,10 +129,34 @@ jobs:
         run: python core/tests/bench_contention.py --worker "$CSM_BENCH_CONTENTION" --output-dir benchmark-results
 
       - uses: actions/upload-artifact@v4
+        if: matrix.name != 'windows-x86'
         with:
           name: benchmark-results-${{ matrix.name }}
           path: benchmark-results
           if-no-files-found: error
+
+  linux-x86:
+    name: linux-x86
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install 32-bit compiler support
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-multilib
+
+      - name: Configure 32-bit core
+        run: >-
+          cmake -S core -B build/core-x86 -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_FLAGS=-m32 -DCMAKE_EXE_LINKER_FLAGS=-m32
+          -DCMAKE_SHARED_LINKER_FLAGS=-m32 -DBUILD_TESTING=ON
+
+      - name: Build multiple-copy test
+        run: cmake --build build/core-x86 --target test_multiple_libraries --parallel
+
+      - name: Test multiple library copies
+        run: ctest --test-dir build/core-x86 -R '^multiple_libraries_native$' --output-on-failure
 
   thread-sanitizer:
     name: Linux ThreadSanitizer

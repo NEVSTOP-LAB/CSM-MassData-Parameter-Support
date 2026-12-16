@@ -5,6 +5,7 @@
 """
 
 import argparse
+import concurrent.futures
 import ctypes
 import os
 import pathlib
@@ -13,6 +14,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zlib
 
@@ -196,6 +198,108 @@ def child_read_argument(library: str, argument: str) -> int:
     return 0 if status == 0 else 1
 
 
+def child_multiple_libraries(library: str, second_library: str) -> int:
+    class Operation(ctypes.Structure):
+        _fields_ = [("start", ctypes.c_int32), ("size", ctypes.c_int32),
+                    ("total", ctypes.c_int32)]
+
+    first = load_core(library)
+    second = load_core(second_library)
+    argument = write(first, b"multiple-library-payload")
+    status, payload = read(second, argument)
+    if status != 0 or payload != b"multiple-library-payload":
+        print(f"cross-library read failed: {status}")
+        return 1
+    for core in (first, second):
+        core.CSM_MassDataParameterStatus.argtypes = [
+            ctypes.POINTER(Operation), ctypes.POINTER(Operation), ctypes.POINTER(ctypes.c_int32)]
+        core.CSM_MassDataParameterStatus.restype = ctypes.c_int
+
+    def read_status(core):
+        operation = Operation()
+        result = core.CSM_MassDataParameterStatus(ctypes.byref(operation), None, None)
+        if result != 0:
+            raise AssertionError(f"status query failed: {result}")
+        return (operation.start, operation.size, operation.total)
+
+    operations = [read_status(core) for core in (first, second)]
+    if operations[0] != operations[1] or operations[0][1] != len(payload):
+        print(f"read status differs between libraries: {operations}")
+        return 1
+    child = subprocess.run(
+        [sys.executable, __file__, "--child", "isolated-read-status", "--library", library,
+         "--argument", argument.decode("ascii")],
+        env=os.environ.copy(), capture_output=True, text=True, timeout=30)
+    if child.returncode != 0 or read_status(first) != operations[0]:
+        print(f"process read status was not isolated: {child.stdout}{child.stderr}")
+        return 1
+
+    barrier = threading.Barrier(6)
+
+    def exercise(index):
+        source = (first, second)[index % 2]
+        target = (second, first)[index % 2]
+        barrier.wait(timeout=10)
+        for iteration in range(100):
+            value = bytes([index + 1]) * (64 + iteration % 8)
+            current = write(source, value)
+            result, actual = read(target, current)
+            if result != 0 or actual != value:
+                raise AssertionError(f"parallel read mismatch: {result}")
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as executor:
+        list(executor.map(exercise, range(6)))
+
+    barrier = threading.Barrier(6)
+
+    def exercise_resize(index):
+        source = (first, second)[index % 2]
+        target = (second, first)[index % 2]
+        barrier.wait(timeout=10)
+        for iteration in range(100):
+            if index < 2:
+                capacity = 4096 if iteration % 2 == 0 else 8192
+                if source.CSM_ConfigMassDataParameterCacheSize(capacity, 1) != 0:
+                    raise AssertionError("parallel reset failed")
+            elif index < 4:
+                value = bytes([index + 1]) * 64
+                current = write(source, value)
+                result, actual = read(target, current)
+                if result not in (0, -1) or (result == 0 and len(actual) != len(value)):
+                    raise AssertionError(f"read during reset failed: {result}")
+            else:
+                read_status(source)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as executor:
+        list(executor.map(exercise_resize, range(6)))
+    if first.CSM_ConfigMassDataParameterCacheSize(4096, 1) != 0:
+        raise AssertionError("reset failed")
+    operations = [read_status(core) for core in (first, second)]
+    if operations[0] != (0, 0, 4096) or operations[1] != operations[0]:
+        raise AssertionError(f"reset read status differs: {operations}")
+    return 0
+
+
+def child_isolated_read_status(library: str, argument: str) -> int:
+    class Operation(ctypes.Structure):
+        _fields_ = [("start", ctypes.c_int32), ("size", ctypes.c_int32),
+                    ("total", ctypes.c_int32)]
+
+    core = load_core(library)
+    core.CSM_MassDataParameterStatus.argtypes = [
+        ctypes.POINTER(Operation), ctypes.POINTER(Operation), ctypes.POINTER(ctypes.c_int32)]
+    operation = Operation()
+    if core.CSM_MassDataParameterStatus(ctypes.byref(operation), None, None) != 0 or operation.size != 0:
+        return 1
+    status, payload = read(core, argument.encode("ascii"))
+    return 0 if status == 0 and payload == b"multiple-library-payload" else 1
+
+
+def child_crash_after_write(library: str) -> None:
+    write(load_core(library), b"crashed participant")
+    os._exit(0)
+
+
 # --------------------------------------------------------------------------
 # 父进程用例
 # --------------------------------------------------------------------------
@@ -245,6 +349,23 @@ def test_exit_cleanup(args, runtime: pathlib.Path) -> None:
         raise AssertionError(f"arena directory left after last participant exit: "
                              f"{sorted(p.name for p in leaf.iterdir())}")
     print("last participant removes arena directory: ok")
+
+
+def test_multiple_libraries(args, runtime: pathlib.Path) -> None:
+    second_library = runtime / pathlib.Path(args.library).name
+    shutil.copy2(args.library, second_library)
+    result = run_child(args, "multiple-libraries", f"multiple-libraries-{os.getpid()}",
+                       runtime, "--second-library", str(second_library))
+    expect_ok(result, "same-process library copies share read status")
+
+
+def test_status_crash_cleanup(args, runtime: pathlib.Path) -> None:
+    name = f"status-crash-{os.getpid()}"
+    expect_ok(run_child(args, "crash-after-write", name, runtime), "crashed participant")
+    expect_ok(run_child(args, "config-status", name, runtime, "--expected", "0"),
+              "reattach after crashed participant")
+    if (runtime / arena_leaf(name)).exists():
+        raise AssertionError("arena remains after crashed participant recovery")
 
 
 class _HeldLock:
@@ -355,6 +476,8 @@ def test_fork(args, runtime: pathlib.Path) -> None:
 
 
 TESTS = {
+    "multiple-libraries": test_multiple_libraries,
+    "status-crash-cleanup": test_status_crash_cleanup,
     "environment": test_environment_limits,
     "exit-cleanup": test_exit_cleanup,
     "attach-race": test_attach_detach_race,
@@ -369,6 +492,7 @@ TESTS = {
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--library", required=True)
+    parser.add_argument("--second-library", default="")
     parser.add_argument("--worker", default="")
     parser.add_argument("--child")
     parser.add_argument("--expected", type=int, default=0)
@@ -391,6 +515,12 @@ def main() -> int:
         return child_fork(library)
     if args.child == "read-argument":
         return child_read_argument(library, args.argument)
+    if args.child == "multiple-libraries":
+        return child_multiple_libraries(library, args.second_library)
+    if args.child == "isolated-read-status":
+        return child_isolated_read_status(library, args.argument)
+    if args.child == "crash-after-write":
+        child_crash_after_write(library)
 
     args.library = library
     args.worker = str(pathlib.Path(args.worker).resolve())

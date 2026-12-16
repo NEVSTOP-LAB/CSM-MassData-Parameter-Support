@@ -10,7 +10,7 @@
 - `core/tests/csharp/CsmMassData/`：核心 C# 测试和基准使用的包装类库。
 - `core/tests/`：原生、Python、C# 和 LabVIEW 测试。
 
-示例随包安装，`core/` 与 `_test/` 不安装。示例 DLL/模块与核心必须使用同一份动态库实例；一个进程只加载一份匹配位数的核心库。
+示例随包安装，`core/` 与 `_test/` 不安装。示例 DLL/模块加载与进程位数匹配的核心库；同一进程可加载支持多副本行为的不同路径副本。
 
 ## 构建核心
 
@@ -109,12 +109,14 @@ python core\tests\test_crash_recovery.py --library build\win64\csm_massdata.dll 
   --python-worker core\tests\crash_writer.py
 ```
 
-区域生命周期与锁的回归用例覆盖环境变量校验、退出清理、附加与退出的竞争、中断写入的恢复范围、控制记录序号、读负载下的写入延迟，以及 POSIX 上的 `fork()`：
+区域生命周期与锁的回归用例覆盖环境变量校验、退出清理、附加与退出的竞争、中断写入恢复、同进程多副本并发与状态共享、跨进程状态隔离、控制记录序号、读负载下的写入延迟，以及 POSIX 上的 `fork()`：
 
 ```powershell
 python core\tests\test_lifecycle.py --library build\win64\csm_massdata.dll `
   --worker build\win64\lifecycle_worker.exe
 ```
+
+原生多副本测试覆盖 Windows x86/x64、Linux x86/x64 和 Linux ARM64；生命周期用例覆盖正式发布的四种平台。
 
 默认实例隔离用例在没有显式区域名的两个子进程下运行，由名为 `labview.exe` 的启动器建立父进程关系：
 

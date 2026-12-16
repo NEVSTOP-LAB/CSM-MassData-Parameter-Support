@@ -89,6 +89,19 @@ if(BUILD_TESTING)
   add_test(NAME core_behavior COMMAND "$<TARGET_FILE:test_core>")
   set_tests_properties(core_behavior PROPERTIES LABELS native)
 
+  add_executable(test_multiple_libraries tests/test_multiple_libraries.c)
+  target_link_libraries(test_multiple_libraries PRIVATE csm_massdata Threads::Threads ${CMAKE_DL_LIBS})
+  set_target_properties(test_multiple_libraries PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+  add_custom_command(TARGET test_multiple_libraries POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:test_multiple_libraries>/copy"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:csm_massdata>"
+            "$<TARGET_FILE_DIR:test_multiple_libraries>/copy/$<TARGET_FILE_NAME:csm_massdata>")
+  add_test(NAME multiple_libraries_native COMMAND "$<TARGET_FILE:test_multiple_libraries>"
+           "$<TARGET_FILE:csm_massdata>"
+           "$<TARGET_FILE_DIR:test_multiple_libraries>/copy/$<TARGET_FILE_NAME:csm_massdata>")
+  set_tests_properties(multiple_libraries_native PROPERTIES LABELS native)
+
   add_executable(bench_core tests/bench_core.c)
   target_link_libraries(bench_core PRIVATE csm_massdata)
   set_target_properties(bench_core PROPERTIES
@@ -144,6 +157,11 @@ if(BUILD_TESTING)
       COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lifecycle.py"
               --library "$<TARGET_FILE:csm_massdata>"
               --worker "$<TARGET_FILE:lifecycle_worker>")
+    add_test(NAME multiple_libraries
+      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lifecycle.py"
+              --library "$<TARGET_FILE:csm_massdata>"
+              --worker "$<TARGET_FILE:lifecycle_worker>" --only multiple-libraries
+              --only status-crash-cleanup)
     if(NOT WIN32)
       add_test(NAME posix_directory_security
         COMMAND "${Python3_EXECUTABLE}"
@@ -151,7 +169,7 @@ if(BUILD_TESTING)
                 --library "$<TARGET_FILE:csm_massdata>")
       set_tests_properties(posix_directory_security PROPERTIES LABELS integration)
     endif()
-    set_tests_properties(multiprocess cross_language crash_recovery labview_scope lifecycle
+    set_tests_properties(multiprocess cross_language crash_recovery labview_scope lifecycle multiple_libraries
       PROPERTIES LABELS integration)
   endif()
 
