@@ -8,6 +8,10 @@ on:
       - 'core/src/**'
       - 'core/include/**'
       - 'core/CMakeLists.txt'
+      - 'core/tests/test_examples.py'
+      - 'core/tests/test_lifecycle.py'
+      - 'core/tests/test_multiple_libraries.c'
+      - 'core/tests/test_native_cpp.cpp'
       - 'example/5. multi-language/native/csm_feature.c'
       - 'example/5. multi-language/native/csm_feature.h'
       - 'example/5. multi-language/native/test_csm_feature.c'
@@ -51,6 +55,9 @@ jobs:
           fi
           if ! git diff --quiet "$base" "$GITHUB_SHA" -- \
               core/src core/include core/CMakeLists.txt \
+              core/tests/test_examples.py core/tests/test_lifecycle.py \
+              core/tests/test_multiple_libraries.c core/tests/test_native_cpp.cpp \
+              .github/workflows/publish-core-libraries.yml \
               'example/5. multi-language/native/csm_feature.c' \
               'example/5. multi-language/native/csm_feature.h' \
               'example/5. multi-language/native/test_csm_feature.c' \
@@ -234,6 +241,9 @@ jobs:
         run: |
           if ! git diff --quiet "$GITHUB_SHA" HEAD -- \
               core/src core/include core/CMakeLists.txt \
+              core/tests/test_examples.py core/tests/test_lifecycle.py \
+              core/tests/test_multiple_libraries.c core/tests/test_native_cpp.cpp \
+              .github/workflows/publish-core-libraries.yml \
               'example/5. multi-language/native/csm_feature.c' \
               'example/5. multi-language/native/csm_feature.h' \
               'example/5. multi-language/native/test_csm_feature.c' \

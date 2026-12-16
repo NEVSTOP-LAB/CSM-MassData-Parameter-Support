@@ -39,7 +39,7 @@ cmake --build build/core --config Release --target csm_feature test_csm_feature
 
 ## 自动发布核心库和示例产物
 
-工作流首次加入分支时，以及推送修改 `core/src/`、`core/include/`、`core/CMakeLists.txt` 或多语言示例源码的提交时，GitHub Actions 在对应 runner 上构建并测试核心库和示例产物。全部构建成功后，工作流把产物提交到同一分支：
+推送修改核心源码、发布检查使用的测试、工作流配置或多语言示例源码的提交时，GitHub Actions 在对应 runner 上构建并测试核心库和示例产物。全部构建成功后，工作流把产物提交到同一分支：
 
 - 核心库与公开头文件：`addons/MassData-Parameter/lib/`。
 - Windows x86/x64 原生示例：`example/5. multi-language/native/win32|win64/`。
