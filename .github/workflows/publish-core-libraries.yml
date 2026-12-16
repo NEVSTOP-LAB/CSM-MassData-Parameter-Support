@@ -165,9 +165,12 @@ jobs:
           foreach ($tfm in @('net48', 'net8.0')) {
             $stage = "example/5. multi-language/csharp/$dir/$tfm"
             New-Item -ItemType Directory -Force -Path $stage | Out-Null
-            dotnet build "example/5. multi-language/csharp/CsmFeature.Test/CsmFeature.Test.csproj" -c Release -f $tfm "-p:PlatformTarget=$platform" -t:Rebuild --nologo
+            foreach ($pattern in @('CsmFeature.dll', 'CsmFeature.LabView*.dll', 'CsmFeature.CSharp*.dll')) {
+              Remove-Item -ErrorAction SilentlyContinue -Path (Join-Path $stage $pattern)
+            }
+            $bin = Join-Path $env:RUNNER_TEMP "csm-csharp-$platform-$tfm"
+            dotnet build "example/5. multi-language/csharp/CsmFeature.Test/CsmFeature.Test.csproj" -c Release -f $tfm "-p:PlatformTarget=$platform" -o $bin -t:Rebuild --nologo
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            $bin = "example/5. multi-language/csharp/CsmFeature.Test/bin/Release/$tfm"
             Copy-Item -Force -Path (Join-Path $bin '*') -Destination $stage
             Remove-Item -ErrorAction SilentlyContinue -Path (Join-Path $stage '*.pdb')
             Copy-Item -Force -Path $runtime -Destination $stage

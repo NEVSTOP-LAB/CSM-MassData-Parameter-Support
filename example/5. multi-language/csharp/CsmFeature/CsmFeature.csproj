@@ -6,6 +6,9 @@
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>CsmFeature.CSharp</AssemblyName>
+    <AssemblyName Condition="'$(TargetFramework)' != ''">CsmFeature.CSharp.$(TargetFramework)</AssemblyName>
+    <AssemblyName Condition="'$(TargetFramework)' != '' and ('$(PlatformTarget)' == 'x86' or '$(PlatformTarget)' == 'x64')">CsmFeature.CSharp.$(TargetFramework).$(PlatformTarget)</AssemblyName>
   </PropertyGroup>
 
 </Project>

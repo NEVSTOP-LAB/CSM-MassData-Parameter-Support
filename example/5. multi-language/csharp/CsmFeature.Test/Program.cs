@@ -75,6 +75,19 @@ internal static class Program
 
     private static int SelfTest()
     {
+#if NETFRAMEWORK
+    string expectedAssembly = "CsmFeature.CSharp.net48";
+#else
+    string expectedAssembly = "CsmFeature.CSharp.net8.0";
+#endif
+    string actualAssembly = typeof(LabViewSineFeature).Assembly.GetName().Name;
+    if (actualAssembly != expectedAssembly &&
+        actualAssembly != expectedAssembly + ".x86" &&
+        actualAssembly != expectedAssembly + ".x64")
+        {
+        Console.Error.WriteLine($"C# assembly identity mismatch: {actualAssembly}");
+            return 1;
+        }
         LabViewSineFeature feature = new LabViewSineFeature();
         string argument = feature.GenerateSineMassData(
             SampleCount, SampleRate, Frequency, Amplitude, Offset, Phase);
