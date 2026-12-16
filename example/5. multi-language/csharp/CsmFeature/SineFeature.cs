@@ -19,6 +19,26 @@ public sealed class CsmFeatureException : Exception
     public int Status { get; }
 }
 
+public sealed class LabViewSineFeature
+{
+    public string GenerateSineMassData(
+        int sampleCount,
+        double sampleRate,
+        double frequency,
+        double amplitude,
+        double offset,
+        double phase)
+    {
+        return SineFeature.GenerateSineMassData(
+            sampleCount, sampleRate, frequency, amplitude, offset, phase);
+    }
+
+    public double[] VerifySineMassData(string argument, double sampleRate)
+    {
+        return SineFeature.VerifySineMassData(argument, sampleRate);
+    }
+}
+
 /// <summary>供 LabVIEW 或其他程序调用的正弦波 MassData 测试功能。</summary>
 public static class SineFeature
 {

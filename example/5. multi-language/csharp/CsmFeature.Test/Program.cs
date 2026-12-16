@@ -70,7 +70,8 @@ internal static class Program
 
     private static int SelfTest()
     {
-        string argument = SineFeature.GenerateSineMassData(
+        LabViewSineFeature feature = new LabViewSineFeature();
+        string argument = feature.GenerateSineMassData(
             SampleCount, SampleRate, Frequency, Amplitude, Offset, Phase);
         if (argument.IndexOf(";DataType:1D DBL", StringComparison.Ordinal) < 0)
         {
@@ -78,7 +79,7 @@ internal static class Program
             return 1;
         }
 
-        double[] result = SineFeature.VerifySineMassData(argument, SampleRate);
+        double[] result = feature.VerifySineMassData(argument, SampleRate);
         if (result.Length != SineFeature.ResultCount ||
             Math.Abs(result[0] - Amplitude) > Tolerance ||
             Math.Abs(result[1] - Frequency) > Tolerance ||

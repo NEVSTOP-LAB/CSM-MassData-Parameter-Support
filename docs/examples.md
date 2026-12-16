@@ -88,6 +88,8 @@ double[] result = SineFeature.VerifySineMassData(argument, 1000.0);
 
 每个目录都包含 `CsmFeature.dll`、对应的测试程序（`CsmFeature.Test.exe` 或 `CsmFeature.Test.dll` 及运行时配置文件）和匹配位数的 `csm_massdata.dll`。LabVIEW 2017 等使用 .NET Framework 的 32 位环境选择 `win32/net48`；支持 .NET 8 的 64 位 LabVIEW 选择 `win64/net8.0`。C# 测试程序既可直接运行自测，也支持 `generate` 与 `verify` 命令行模式用于跨语言检查。
 
+LabVIEW 通过 .NET 构造器节点创建 `CsmFeature.LabViewSineFeature` 实例，并通过调用节点选择 `GenerateSineMassData` 或 `VerifySineMassData`。.NET 容器用于界面控件，不用于调用此普通类库。`net48` 目标需要安装 .NET Framework 4.8。
+
 构建 C# 功能库与测试程序：
 
 ```powershell
