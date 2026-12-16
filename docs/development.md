@@ -178,6 +178,8 @@ dotnet test core\tests\csharp\mstest\CsmMassData.Tests.sln -c Release
 
 托管运行器的基准结果只用于报告和回归观察，不作固定性能阈值。
 
+`.github/workflows/labview-ci.yml` 在自托管 `lv2017` runner 上检查 VI 并构建 VIP，由使用方维护。
+
 单独运行原生 C/C++ 测试：
 
 ```powershell
@@ -194,9 +196,9 @@ ctest --test-dir build/core -L native --output-on-failure
 - C# `CsmFeature.Test` 的 `net48`/`net8.0` 与 x86/x64 组合均通过。
 - `test_examples.py` 通过 Python/native/C# 自测及双向跨语言生成、解析检查。
 - 示例产物目录中的 `csm_massdata.dll`、`csm_feature.dll` 与测试程序位数匹配。
+- LabVIEW 中通过 CLFN、.NET 节点和 Python 节点加载示例 DLL/模块的完整界面交互验证。
+- 32 位 LabVIEW、Python 和 .NET 运行时的完整交互验证。
 
 不在本次范围或尚未验证：
 
-- LabVIEW 中通过 CLFN/.NET 节点/Python 节点实际加载示例 DLL 的界面验证未执行。
-- 32 位 LabVIEW、32 位 Python 和 32 位 .NET 运行时的完整交互验证未执行。
 - NI Linux RT 目标没有运行验证，见 [#50](https://github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/issues/50)；`ubuntu-24.04-arm` 只覆盖 ARM64 Linux 用户态。
