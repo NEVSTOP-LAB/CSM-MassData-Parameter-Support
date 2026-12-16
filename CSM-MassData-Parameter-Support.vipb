@@ -1,7 +1,7 @@
-<VI_Package_Builder_Settings Version="2020.1" Created_Date="2023-08-12 17:59:50" Modified_Date="2026-12-15 23:36:04" Creator="yaoli" Comments="" ID="40b725ce8689dfef76971b216cf1943e">
+<VI_Package_Builder_Settings Version="2020.1" Created_Date="2023-08-12 17:59:50" Modified_Date="2026-12-16 13:48:29" Creator="yaoli" Comments="" ID="d6c44009704ca98fffc8398ed32aafb7">
   <Library_General_Settings>
     <Package_File_Name>NEVSTOP_lib_CSM_MassData_Parameter_Support</Package_File_Name>
-    <Library_Version>2026.4.0.1</Library_Version>
+    <Library_Version>2026.12.0.1</Library_Version>
     <Auto_Increment_Version>false</Auto_Increment_Version>
     <Library_Source_Folder>.</Library_Source_Folder>
     <Library_Output_Folder>vip</Library_Output_Folder>
@@ -217,9 +217,6 @@ In LabVIEW test and measurement applications, handling large data types such as 
         <Path>.CSM-MassData-Parameter-Support.UserState</Path>
       </Exclusions>
       <Exclusions>
-        <Path>.tmp</Path>
-      </Exclusions>
-      <Exclusions>
         <Path>core</Path>
       </Exclusions>
       <Exclusions>
@@ -230,6 +227,9 @@ In LabVIEW test and measurement applications, handling large data types such as 
       </Exclusions>
       <Exclusions>
         <Path>CSM-MassData-Parameter-Support.lvcsm</Path>
+      </Exclusions>
+      <Exclusions>
+        <Path>build</Path>
       </Exclusions>
       <Place_Folder_Contents>
         <Path/>
