@@ -28,7 +28,7 @@ python "example\5. multi-language\python\csm_feature.py" verify "<argument>" <sa
 运行测试：
 
 ```powershell
-python "example\5. multi-language\python\test_csm_feature.py"
+python "tests\example\python\test_csm_feature.py"
 ```
 
 在其他进程中使用时，Python 进程与 LabVIEW 需要使用匹配的位数和相同的共享区域。

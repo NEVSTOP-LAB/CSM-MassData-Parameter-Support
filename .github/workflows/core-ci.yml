@@ -6,11 +6,13 @@ on:
       - main
     paths:
       - 'core/**'
+      - 'tests/**'
       - 'example/5. multi-language/**'
       - '.github/workflows/core-ci.yml'
   pull_request:
     paths:
       - 'core/**'
+      - 'tests/**'
       - 'example/5. multi-language/**'
       - '.github/workflows/core-ci.yml'
   workflow_dispatch:
@@ -90,7 +92,7 @@ jobs:
           echo "CSM_FEATURE_LIBRARY=$(find "$CORE" -name libcsm_feature.so -type f | head -n 1)" >> "$GITHUB_ENV"
           echo "CSM_BENCH_CORE=$(find "$CORE" -name bench_core -type f | head -n 1)" >> "$GITHUB_ENV"
           echo "CSM_BENCH_CONTENTION=$(find "$CORE" -name bench_contention_worker -type f | head -n 1)" >> "$GITHUB_ENV"
-          echo "CSM_CSHARP_TEST=$GITHUB_WORKSPACE/example/5. multi-language/csharp/CsmFeature.Test/bin/Release/net8.0/CsmFeature.Test.dll" >> "$GITHUB_ENV"
+          echo "CSM_CSHARP_TEST=$GITHUB_WORKSPACE/tests/example/csharp/CsmFeature.Test/bin/Release/net8.0/CsmFeature.Test.dll" >> "$GITHUB_ENV"
 
       - name: Locate build outputs (Windows)
         if: runner.os == 'Windows'
@@ -103,39 +105,39 @@ jobs:
           "CSM_FEATURE_LIBRARY=$feature" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "CSM_BENCH_CORE=$bench" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           $csharpTest = if ('${{ matrix.name }}' -eq 'windows-x86') {
-            'example/5. multi-language/csharp/CsmFeature.Test/bin/Release/net48/CsmFeature.Test.exe'
+            'tests/example/csharp/CsmFeature.Test/bin/Release/net48/CsmFeature.Test.exe'
           } else {
-            'example/5. multi-language/csharp/CsmFeature.Test/bin/Release/net8.0/CsmFeature.Test.dll'
+            'tests/example/csharp/CsmFeature.Test/bin/Release/net8.0/CsmFeature.Test.dll'
           }
           "CSM_CSHARP_TEST=$csharpTest" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Python binding tests
-        run: python core/tests/python/test_csm_massdata.py
+        run: python tests/core/python/test_csm_massdata.py
 
       - name: .NET build
         if: matrix.name != 'windows-x86'
         run: |
-          dotnet build "example/5. multi-language/csharp/CsmFeature.Test/CsmFeature.Test.csproj" -c Release -f net8.0 --nologo
-          dotnet build core/tests/csharp/CsmMassDataCheck.csproj -c Release --nologo
+          dotnet build "tests/example/csharp/CsmFeature.Test/CsmFeature.Test.csproj" -c Release -f net8.0 --nologo
+          dotnet build tests/core/csharp/CsmMassDataCheck.csproj -c Release --nologo
 
       - name: .NET x86 example build
         if: matrix.name == 'windows-x86'
-        run: dotnet build "example/5. multi-language/csharp/CsmFeature.Test/CsmFeature.Test.csproj" -c Release -f net48 -p:PlatformTarget=x86 -t:Rebuild --nologo
+        run: dotnet build "tests/example/csharp/CsmFeature.Test/CsmFeature.Test.csproj" -c Release -f net48 -p:PlatformTarget=x86 -t:Rebuild --nologo
 
       - name: .NET tests
         if: matrix.name != 'windows-x86'
-        run: dotnet test core/tests/csharp/mstest/CsmMassData.Tests.sln -c Release --nologo
+        run: dotnet test tests/core/csharp/mstest/CsmMassData.Tests.sln -c Release --nologo
 
       - name: Example cross-language checks
-        run: python core/tests/test_examples.py
+        run: python tests/core/test_examples.py
 
       - name: Benchmarks
         if: matrix.name != 'windows-x86'
-        run: python core/tests/run_benchmarks.py --csharp-check core/tests/csharp/bin/Release/net8.0/CsmMassDataCheck.dll --output-dir benchmark-results
+        run: python tests/core/run_benchmarks.py --csharp-check tests/core/csharp/bin/Release/net8.0/CsmMassDataCheck.dll --output-dir benchmark-results
 
       - name: Cross-process contention benchmark (Linux)
         if: runner.os == 'Linux'
-        run: python core/tests/bench_contention.py --worker "$CSM_BENCH_CONTENTION" --output-dir benchmark-results
+        run: python tests/core/bench_contention.py --worker "$CSM_BENCH_CONTENTION" --output-dir benchmark-results
 
       - uses: actions/upload-artifact@v4
         if: matrix.name != 'windows-x86'

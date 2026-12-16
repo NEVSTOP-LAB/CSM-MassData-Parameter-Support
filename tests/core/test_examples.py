@@ -140,7 +140,7 @@ def main() -> int:
     os.environ["CSM_MASSDATA_LIBRARY"] = str(library)
     os.environ["CSM_MASSDATA_ARENA"] = f"examples-test-{os.getpid()}"
     sys.path.insert(0, str(PYTHON_DIR))
-    sys.path.insert(0, str(ROOT / "core" / "tests" / "python"))
+    sys.path.insert(0, str(ROOT / "tests" / "core" / "python"))
     import csm_feature  # noqa: E402
     import csm_massdata  # noqa: E402
 

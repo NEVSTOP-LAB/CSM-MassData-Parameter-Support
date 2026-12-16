@@ -21,9 +21,6 @@
 *.idb
 *.tlog
 
-# Committed multi-language example test programs
-!example/5. multi-language/**/*.exe
-
 # Python build artefacts
 **/__pycache__/**
 *.pyc

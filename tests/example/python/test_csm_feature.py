@@ -10,7 +10,8 @@ import pathlib
 import sys
 from contextlib import redirect_stdout
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "example" / "5. multi-language" / "python"))
 
 os.environ.setdefault("CSM_MASSDATA_ARENA", f"csm-feature-python-test-{os.getpid()}")
 

@@ -46,11 +46,11 @@ MassData 数据采用 LabVIEW `Flatten To String` 的一维 DBL 数组格式：�
 
 - `csm_feature.h`：导出声明与参数约定。
 - `csm_feature.c`：正弦波生成与验证实现。
-- `test_csm_feature.c`：测试程序源码。
-- `win32/`、`win64/`：已编译的功能库、测试程序和匹配位数的核心库：
+- `win32/`、`win64/`：已编译的功能库和匹配位数的核心库：
   - `csm_feature.dll`、`csm_feature.lib`
-  - `test_csm_feature.exe`
   - `csm_massdata.dll`、`csm_massdata.lib`
+
+测试程序源码位于 [tests/example/native/test_csm_feature.c](../tests/example/native/test_csm_feature.c)，不随示例产物提交。
 
 导出函数：
 
@@ -88,14 +88,14 @@ double[] result = SineFeature.VerifySineMassData(argument, 1000.0);
 - `csharp/win64/net48/`
 - `csharp/win64/net8.0/`
 
-程序集名称包含语言、目标框架和位数，例如 `CsmFeature.CSharp.net48.x86.dll`、`CsmFeature.CSharp.net8.0.x64.dll`。各目录还包含对应的测试程序和匹配位数的 `csm_massdata.dll`。C# 测试程序既可直接运行自测，也支持 `generate` 与 `verify` 命令行模式用于跨语言检查。
+程序集名称包含语言、目标框架和位数，例如 `CsmFeature.CSharp.net48.x86.dll`、`CsmFeature.CSharp.net8.0.x64.dll`。各目录包含匹配位数的 `csm_massdata.dll`。测试程序源码位于 [tests/example/csharp/CsmFeature.Test](../tests/example/csharp/CsmFeature.Test/)，既可直接运行自测，也支持 `generate` 与 `verify` 命令行模式用于跨语言检查，不随示例产物提交。
 
 LabVIEW 的 .NET Framework 构造器节点选择与进程位数匹配的 `net48` 程序集，创建 `CsmFeature.LabViewSineFeature` 实例，并通过调用节点选择 `GenerateSineMassData` 或 `VerifySineMassData`。.NET 容器用于界面控件，不用于调用此普通类库。`net48` 目标需要安装 .NET Framework 4.8；旧程序集引用需要重新绑定。
 
 构建 C# 功能库与测试程序：
 
 ```powershell
-dotnet build "example\5. multi-language\csharp\CsmFeature.Test\CsmFeature.Test.csproj" -c Release -f net8.0 -p:PlatformTarget=x64
+dotnet build "tests\example\csharp\CsmFeature.Test\CsmFeature.Test.csproj" -c Release -f net8.0 -p:PlatformTarget=x64
 ```
 
 ## Python 功能模块
@@ -122,7 +122,7 @@ python "example\5. multi-language\python\csm_feature.py" verify "<argument>" <sa
 测试脚本：
 
 ```powershell
-python "example\5. multi-language\python\test_csm_feature.py"
+python "tests\example\python\test_csm_feature.py"
 ```
 
 ## 共享区域、生命周期与位数
@@ -138,13 +138,13 @@ python "example\5. multi-language\python\test_csm_feature.py"
 
 ## 跨语言测试
 
-`core/tests/test_examples.py` 会验证 Python、原生 C 与 C# 的各自测试，并执行 Python/native/C# 之间的双向生成与解析检查：
+`tests/core/test_examples.py` 会验证 Python、原生 C 与 C# 的各自测试，并执行 Python/native/C# 之间的双向生成与解析检查：
 
 ```powershell
-python core\tests\test_examples.py `
+python tests\core\test_examples.py `
   --library example\5. multi-language\python\win64\csm_massdata.dll `
   --native example\5. multi-language\native\win64\csm_feature.dll `
-  --csharp-test example\5. multi-language\csharp\win64\net8.0\CsmFeature.Test.dll
+  --csharp-test tests\example\csharp\CsmFeature.Test\bin\Release\net8.0\CsmFeature.Test.dll
 ```
 
 ## 产物更新
@@ -156,4 +156,4 @@ python core\tests\test_examples.py `
 - `example/5. multi-language/csharp/win32/`、`win64/`
 - `example/5. multi-language/python/win32/`、`win64/`
 
-示例 DLL 和测试程序只在 Windows 上构建并提交；Linux CI 构建临时使用的核心库与原生示例用于测试，不提交 Linux 示例产物。
+示例 DLL 和核心库只在 Windows 上构建并提交；测试程序在临时目录构建运行，不提交。Linux CI 构建临时使用的核心库与原生示例用于测试，不提交 Linux 示例产物。

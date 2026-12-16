@@ -14,7 +14,7 @@ def main() -> int:
     os.environ["CSM_MASSDATA_LIBRARY"] = str(pathlib.Path(args.library).resolve())
     os.environ.setdefault("CSM_MASSDATA_ARENA", f"bench-python-{os.getpid()}")
     root = pathlib.Path(__file__).resolve().parents[2]
-    sys.path.insert(0, str(root / "core" / "tests" / "python"))
+    sys.path.insert(0, str(root / "tests" / "core" / "python"))
     import csm_massdata  # noqa: E402
 
     cases = (

@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 project(csm_massdata C)
 
+set(CSM_TESTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../tests")
+
 find_package(Threads REQUIRED)
 
 set(CMAKE_C_STANDARD 11)
@@ -69,7 +71,7 @@ endif()
 
 if(CSM_BUILD_FEATURE_EXAMPLE)
   add_executable(test_csm_feature
-    "${CMAKE_CURRENT_SOURCE_DIR}/../example/5. multi-language/native/test_csm_feature.c")
+    "${CSM_TESTS_DIR}/example/native/test_csm_feature.c")
   target_include_directories(test_csm_feature PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../example/5. multi-language/native")
   target_link_libraries(test_csm_feature PRIVATE csm_feature csm_massdata)
@@ -82,14 +84,14 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
-  add_executable(test_core tests/test_core.c)
+  add_executable(test_core "${CSM_TESTS_DIR}/core/test_core.c")
   target_link_libraries(test_core PRIVATE csm_massdata Threads::Threads)
   set_target_properties(test_core PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
   add_test(NAME core_behavior COMMAND "$<TARGET_FILE:test_core>")
   set_tests_properties(core_behavior PROPERTIES LABELS native)
 
-  add_executable(test_multiple_libraries tests/test_multiple_libraries.c)
+  add_executable(test_multiple_libraries "${CSM_TESTS_DIR}/core/test_multiple_libraries.c")
   target_link_libraries(test_multiple_libraries PRIVATE csm_massdata Threads::Threads ${CMAKE_DL_LIBS})
   set_target_properties(test_multiple_libraries PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
@@ -102,35 +104,35 @@ if(BUILD_TESTING)
            "$<TARGET_FILE_DIR:test_multiple_libraries>/copy/$<TARGET_FILE_NAME:csm_massdata>")
   set_tests_properties(multiple_libraries_native PROPERTIES LABELS native)
 
-  add_executable(bench_core tests/bench_core.c)
+  add_executable(bench_core "${CSM_TESTS_DIR}/core/bench_core.c")
   target_link_libraries(bench_core PRIVATE csm_massdata)
   set_target_properties(bench_core PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
-  add_executable(bench_contention_worker tests/bench_contention_worker.c)
+  add_executable(bench_contention_worker "${CSM_TESTS_DIR}/core/bench_contention_worker.c")
   target_link_libraries(bench_contention_worker PRIVATE csm_massdata)
   set_target_properties(bench_contention_worker PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
-  add_executable(mp_worker tests/mp_worker.c)
+  add_executable(mp_worker "${CSM_TESTS_DIR}/core/mp_worker.c")
   target_link_libraries(mp_worker PRIVATE csm_massdata)
   set_target_properties(mp_worker PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-  add_executable(mp_a tests/mp_worker.c)
+  add_executable(mp_a "${CSM_TESTS_DIR}/core/mp_worker.c")
   target_link_libraries(mp_a PRIVATE csm_massdata)
   set_target_properties(mp_a PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-  add_executable(mp_b tests/mp_worker.c)
+  add_executable(mp_b "${CSM_TESTS_DIR}/core/mp_worker.c")
   target_link_libraries(mp_b PRIVATE csm_massdata)
   set_target_properties(mp_b PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
-  add_executable(lifecycle_worker tests/lifecycle_worker.c)
+  add_executable(lifecycle_worker "${CSM_TESTS_DIR}/core/lifecycle_worker.c")
   target_link_libraries(lifecycle_worker PRIVATE csm_massdata Threads::Threads)
   set_target_properties(lifecycle_worker PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
-  add_executable(labview_scope tests/scope_launcher.c)
+  add_executable(labview_scope "${CSM_TESTS_DIR}/core/scope_launcher.c")
   set_target_properties(labview_scope PROPERTIES
     OUTPUT_NAME labview
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
@@ -138,34 +140,34 @@ if(BUILD_TESTING)
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_Interpreter_FOUND)
     add_test(NAME multiprocess
-      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_multiprocess.py"
+      COMMAND "${Python3_EXECUTABLE}" "${CSM_TESTS_DIR}/core/test_multiprocess.py"
               --a "$<TARGET_FILE:mp_a>" --b "$<TARGET_FILE:mp_b>")
     add_test(NAME cross_language
-      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cross_language.py"
+      COMMAND "${Python3_EXECUTABLE}" "${CSM_TESTS_DIR}/core/test_cross_language.py"
               --library "$<TARGET_FILE:csm_massdata>"
               --c-exe "$<TARGET_FILE:mp_b>"
-              --python-worker "${CMAKE_CURRENT_SOURCE_DIR}/tests/mp_python_worker.py")
+              --python-worker "${CSM_TESTS_DIR}/core/mp_python_worker.py")
     add_test(NAME crash_recovery
-      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_crash_recovery.py"
+      COMMAND "${Python3_EXECUTABLE}" "${CSM_TESTS_DIR}/core/test_crash_recovery.py"
               --library "$<TARGET_FILE:csm_massdata>"
-              --python-worker "${CMAKE_CURRENT_SOURCE_DIR}/tests/crash_writer.py")
+              --python-worker "${CSM_TESTS_DIR}/core/crash_writer.py")
     add_test(NAME labview_scope
-      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_labview_scope.py"
+      COMMAND "${Python3_EXECUTABLE}" "${CSM_TESTS_DIR}/core/test_labview_scope.py"
               --launcher "$<TARGET_FILE:labview_scope>"
               --a "$<TARGET_FILE:mp_a>" --b "$<TARGET_FILE:mp_b>")
     add_test(NAME lifecycle
-      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lifecycle.py"
+      COMMAND "${Python3_EXECUTABLE}" "${CSM_TESTS_DIR}/core/test_lifecycle.py"
               --library "$<TARGET_FILE:csm_massdata>"
               --worker "$<TARGET_FILE:lifecycle_worker>")
     add_test(NAME multiple_libraries
-      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lifecycle.py"
+      COMMAND "${Python3_EXECUTABLE}" "${CSM_TESTS_DIR}/core/test_lifecycle.py"
               --library "$<TARGET_FILE:csm_massdata>"
               --worker "$<TARGET_FILE:lifecycle_worker>" --only multiple-libraries
               --only status-crash-cleanup)
     if(NOT WIN32)
       add_test(NAME posix_directory_security
         COMMAND "${Python3_EXECUTABLE}"
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_posix_directory_security.py"
+                "${CSM_TESTS_DIR}/core/test_posix_directory_security.py"
                 --library "$<TARGET_FILE:csm_massdata>")
       set_tests_properties(posix_directory_security PROPERTIES LABELS integration)
     endif()
@@ -175,7 +177,7 @@ if(BUILD_TESTING)
 
   if(CSM_BUILD_FEATURE_EXAMPLE)
     enable_language(CXX)
-    add_executable(test_native_cpp tests/test_native_cpp.cpp)
+    add_executable(test_native_cpp "${CSM_TESTS_DIR}/core/test_native_cpp.cpp")
     target_include_directories(test_native_cpp PRIVATE
       "${CMAKE_CURRENT_SOURCE_DIR}/../example/5. multi-language/native")
     target_link_libraries(test_native_cpp PRIVATE csm_feature csm_massdata)

@@ -9,7 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\CsmFeature\CsmFeature.csproj" />
+    <ProjectReference Include="..\..\..\..\example\5. multi-language\csharp\CsmFeature\CsmFeature.csproj" />
   </ItemGroup>
 
 </Project>

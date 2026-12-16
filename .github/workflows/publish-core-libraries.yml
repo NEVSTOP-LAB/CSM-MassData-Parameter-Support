@@ -8,17 +8,11 @@ on:
       - 'core/src/**'
       - 'core/include/**'
       - 'core/CMakeLists.txt'
-      - 'core/tests/test_examples.py'
-      - 'core/tests/test_lifecycle.py'
-      - 'core/tests/test_multiple_libraries.c'
-      - 'core/tests/test_native_cpp.cpp'
+      - 'tests/**'
       - 'example/5. multi-language/native/csm_feature.c'
       - 'example/5. multi-language/native/csm_feature.h'
-      - 'example/5. multi-language/native/test_csm_feature.c'
       - 'example/5. multi-language/csharp/CsmFeature/**'
-      - 'example/5. multi-language/csharp/CsmFeature.Test/**'
       - 'example/5. multi-language/python/csm_feature.py'
-      - 'example/5. multi-language/python/test_csm_feature.py'
       - '.github/workflows/publish-core-libraries.yml'
 
 permissions:
@@ -55,16 +49,12 @@ jobs:
           fi
           if ! git diff --quiet "$base" "$GITHUB_SHA" -- \
               core/src core/include core/CMakeLists.txt \
-              core/tests/test_examples.py core/tests/test_lifecycle.py \
-              core/tests/test_multiple_libraries.c core/tests/test_native_cpp.cpp \
+              tests \
               .github/workflows/publish-core-libraries.yml \
               'example/5. multi-language/native/csm_feature.c' \
               'example/5. multi-language/native/csm_feature.h' \
-              'example/5. multi-language/native/test_csm_feature.c' \
               'example/5. multi-language/csharp/CsmFeature' \
-              'example/5. multi-language/csharp/CsmFeature.Test' \
-              'example/5. multi-language/python/csm_feature.py' \
-              'example/5. multi-language/python/test_csm_feature.py' || \
+              'example/5. multi-language/python/csm_feature.py' || \
              ! git cat-file -e "$base:.github/workflows/publish-core-libraries.yml" 2>/dev/null; then
             echo 'publish=true' >> "$GITHUB_OUTPUT"
           fi
@@ -156,29 +146,35 @@ jobs:
           $featureTest = (Get-ChildItem build/core -Recurse -Filter test_csm_feature.exe | Select-Object -First 1).FullName
           $coreLib = (Get-ChildItem build/core -Recurse -Filter csm_massdata.lib | Select-Object -First 1).FullName
           $featureLib = (Get-ChildItem build/core -Recurse -Filter csm_feature.lib | Select-Object -First 1).FullName
-          Copy-Item -Force -Path $runtime, $feature, $featureTest, $coreLib, $featureLib -Destination $nativeOut
+          Remove-Item -ErrorAction SilentlyContinue -Path (Join-Path $nativeOut 'test_csm_feature.exe')
+          Copy-Item -Force -Path $runtime, $feature, $coreLib, $featureLib -Destination $nativeOut
           Copy-Item -Force -Path $runtime -Destination $pythonOut
 
-          & "$nativeOut/test_csm_feature.exe"
+          & $featureTest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           foreach ($tfm in @('net48', 'net8.0')) {
             $stage = "example/5. multi-language/csharp/$dir/$tfm"
             New-Item -ItemType Directory -Force -Path $stage | Out-Null
-            foreach ($pattern in @('CsmFeature.dll', 'CsmFeature.LabView*.dll', 'CsmFeature.CSharp*.dll')) {
+            foreach ($pattern in @('CsmFeature.dll', 'CsmFeature.LabView*.dll', 'CsmFeature.CSharp*.dll',
+                'CsmFeature.CSharp*.deps.json', 'CsmFeature.Test.*')) {
               Remove-Item -ErrorAction SilentlyContinue -Path (Join-Path $stage $pattern)
             }
-            $bin = Join-Path $env:RUNNER_TEMP "csm-csharp-$platform-$tfm"
-            dotnet build "example/5. multi-language/csharp/CsmFeature.Test/CsmFeature.Test.csproj" -c Release -f $tfm "-p:PlatformTarget=$platform" -o $bin -t:Rebuild --nologo
+            dotnet build "example/5. multi-language/csharp/CsmFeature/CsmFeature.csproj" -c Release -f $tfm "-p:PlatformTarget=$platform" -o "$stage" -t:Rebuild --nologo
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            Copy-Item -Force -Path (Join-Path $bin '*') -Destination $stage
             Remove-Item -ErrorAction SilentlyContinue -Path (Join-Path $stage '*.pdb')
             Copy-Item -Force -Path $runtime -Destination $stage
+
+            $bin = Join-Path $env:RUNNER_TEMP "csm-csharp-$platform-$tfm"
+            dotnet build "tests/example/csharp/CsmFeature.Test/CsmFeature.Test.csproj" -c Release -f $tfm "-p:PlatformTarget=$platform" -o $bin -t:Rebuild --nologo
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Copy-Item -Force -Path $runtime -Destination $bin
+            Remove-Item -ErrorAction SilentlyContinue -Path (Join-Path $bin '*.pdb')
             if ($tfm -eq 'net48') {
-              & "$stage/CsmFeature.Test.exe"
+              & "$bin/CsmFeature.Test.exe"
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             } elseif ($platform -eq 'x64') {
-              & dotnet "$stage/CsmFeature.Test.dll"
+              & dotnet "$bin/CsmFeature.Test.dll"
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             }
           }
@@ -188,10 +184,13 @@ jobs:
         shell: pwsh
         run: |
           $dir = '${{ matrix.directory }}'
-          python core/tests/test_examples.py `
+          $arch = '${{ matrix.cmake_arch }}'
+          $platform = if ($arch -eq 'Win32') { 'x86' } else { 'x64' }
+          $csharpTest = Join-Path $env:RUNNER_TEMP "csm-csharp-$platform-net48/CsmFeature.Test.exe"
+          python tests/core/test_examples.py `
             --library "example/5. multi-language/native/$dir/csm_massdata.dll" `
             --native "example/5. multi-language/native/$dir/csm_feature.dll" `
-            --csharp-test "example/5. multi-language/csharp/$dir/net48/CsmFeature.Test.exe"
+            --csharp-test "$csharpTest"
 
       - name: Package example artifacts (Windows)
         if: runner.os == 'Windows'
@@ -244,16 +243,12 @@ jobs:
         run: |
           if ! git diff --quiet "$GITHUB_SHA" HEAD -- \
               core/src core/include core/CMakeLists.txt \
-              core/tests/test_examples.py core/tests/test_lifecycle.py \
-              core/tests/test_multiple_libraries.c core/tests/test_native_cpp.cpp \
+              tests \
               .github/workflows/publish-core-libraries.yml \
               'example/5. multi-language/native/csm_feature.c' \
               'example/5. multi-language/native/csm_feature.h' \
-              'example/5. multi-language/native/test_csm_feature.c' \
               'example/5. multi-language/csharp/CsmFeature' \
-              'example/5. multi-language/csharp/CsmFeature.Test' \
-              'example/5. multi-language/python/csm_feature.py' \
-              'example/5. multi-language/python/test_csm_feature.py'; then
+              'example/5. multi-language/python/csm_feature.py'; then
             echo 'Sources changed since this build; skipping outdated artifacts.'
             exit 0
           fi

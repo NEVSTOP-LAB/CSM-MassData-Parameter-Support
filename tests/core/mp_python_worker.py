@@ -29,7 +29,7 @@ def main() -> int:
         return 2
     role, directory, size_arg = sys.argv[1], pathlib.Path(sys.argv[2]), int(sys.argv[3])
     root = pathlib.Path(__file__).resolve().parents[2]
-    sys.path.insert(0, str(root / "core" / "tests" / "python"))
+    sys.path.insert(0, str(root / "tests" / "core" / "python"))
     import csm_massdata  # noqa: E402
 
     seed = 11 if role == "a" else 197

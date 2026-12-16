@@ -208,9 +208,6 @@ In LabVIEW test and measurement applications, handling large data types such as 
         <Path>.vscode</Path>
       </Exclusions>
       <Exclusions>
-        <Path>.markdownlint.json</Path>
-      </Exclusions>
-      <Exclusions>
         <Path>.gitignore</Path>
       </Exclusions>
       <Exclusions>
@@ -224,6 +221,9 @@ In LabVIEW test and measurement applications, handling large data types such as 
       </Exclusions>
       <Exclusions>
         <Path>core</Path>
+      </Exclusions>
+      <Exclusions>
+        <Path>tests</Path>
       </Exclusions>
       <Exclusions>
         <Path>docs</Path>

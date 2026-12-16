@@ -35,7 +35,7 @@ def main() -> int:
 
     benchmarks = {
         "core.csv": [str(pathlib.Path(args.core_bench).resolve())],
-        "python.csv": [sys.executable, str(root / "core" / "tests" / "bench_python.py"),
+        "python.csv": [sys.executable, str(root / "tests" / "core" / "bench_python.py"),
                        "--library", env["CSM_MASSDATA_LIBRARY"]],
         "csharp.csv": ["dotnet", str(pathlib.Path(args.csharp_check).resolve()), "bench"],
     }

@@ -2,15 +2,16 @@
 
 ## 组成
 
-- `core/`：共享核心、C 接口和原生/跨语言测试。
-- `example/5. multi-language/native/`：C 正弦波测试库 `csm_feature`、头文件、测试程序与 Windows x86/x64 产物。
-- `example/5. multi-language/csharp/`：C# 正弦波测试库 `CsmFeature`、测试程序与 Windows x86/x64 的 `net48`/`net8.0` 产物。
-- `example/5. multi-language/python/`：Python 正弦波测试模块 `csm_feature.py`、测试脚本与 Windows x86/x64 核心库。
-- `core/tests/python/csm_massdata.py`：核心 Python 测试和基准使用的包装模块。
-- `core/tests/csharp/CsmMassData/`：核心 C# 测试和基准使用的包装类库。
-- `core/tests/`：原生、Python、C# 和 LabVIEW 测试。
+- `core/`：共享核心和 C 接口。
+- `example/5. multi-language/native/`：C 正弦波测试库 `csm_feature`、头文件与 Windows x86/x64 产物。
+- `example/5. multi-language/csharp/`：C# 正弦波测试库 `CsmFeature` 与 Windows x86/x64 的 `net48`/`net8.0` 产物。
+- `example/5. multi-language/python/`：Python 正弦波测试模块 `csm_feature.py` 与 Windows x86/x64 核心库。
+- `tests/core/`：原生、Python、C# 和 LabVIEW 测试。
+- `tests/core/python/csm_massdata.py`：核心 Python 测试和基准使用的包装模块。
+- `tests/core/csharp/CsmMassData/`：核心 C# 测试和基准使用的包装类库。
+- `tests/example/`：原生、Python、C# 示例测试程序。
 
-示例随包安装，`core/` 与 `_test/` 不安装。示例 DLL/模块加载与进程位数匹配的核心库；同一进程可加载支持多副本行为的不同路径副本。
+示例随包安装，`core/`、`tests/` 不安装。示例 DLL/模块加载与进程位数匹配的核心库；同一进程可加载支持多副本行为的不同路径副本。
 
 ## 构建核心
 
@@ -46,7 +47,7 @@ cmake --build build/core --config Release --target csm_feature test_csm_feature
 - Windows x86/x64 C# 示例：`example/5. multi-language/csharp/win32|win64/net48|net8.0/`。
 - Windows x86/x64 Python 核心库：`example/5. multi-language/python/win32|win64/csm_massdata.dll`。
 
-Windows runner 还会运行各语言测试程序；Linux runner 只构建并测试核心库，不提交 Linux 示例产物。工作流使用 GitHub 自动提供的 `GITHUB_TOKEN`，需要仓库允许其写入内容；受保护分支还需要允许该令牌推送。工作流使用 `GITHUB_TOKEN` 推送的提交不会触发其他依赖 `push` 的 GitHub Actions 工作流。
+Windows runner 还会在临时目录构建并运行各语言测试程序，不提交测试程序产物；Linux runner 只构建并测试核心库，不提交 Linux 示例产物。工作流使用 GitHub 自动提供的 `GITHUB_TOKEN`，需要仓库允许其写入内容；受保护分支还需要允许该令牌推送。工作流使用 `GITHUB_TOKEN` 推送的提交不会触发其他依赖 `push` 的 GitHub Actions 工作流。
 
 - Windows x86：`win32/`。
 - Windows x64：`win64/`。
@@ -85,34 +86,34 @@ Linux RT 目标需要使用实际设备或目标 SDK 的工具链，不能在 x8
 ctest --test-dir build/core -L native --output-on-failure
 ```
 
-Python 核心测试使用 `core/tests/python/csm_massdata.py` 包装，运行前设置独立区域和核心库路径：
+Python 核心测试使用 `tests/core/python/csm_massdata.py` 包装，运行前设置独立区域和核心库路径：
 
 ```powershell
 $env:CSM_MASSDATA_LIBRARY = (Resolve-Path "build\core\bin\Release\csm_massdata.dll").Path
-python core\tests\python\test_csm_massdata.py
+python tests\core\python\test_csm_massdata.py
 ```
 
 跨进程用例需要 `mp_a`、`mp_b` 和 Python 工作进程；交叉语言用例还接受 C# 检查程序的 DLL：
 
 ```powershell
-python core\tests\test_multiprocess.py --a build\win64\mp_a.exe --b build\win64\mp_b.exe
-python core\tests\test_cross_language.py --library build\win64\csm_massdata.dll `
-  --c-exe build\win64\mp_b.exe --python-worker core\tests\mp_python_worker.py
-python core\tests\test_csharp_cross.py --library build\win64\csm_massdata.dll `
-  --c-exe build\win64\mp_b.exe --csharp-dll core\tests\csharp\bin\Debug\net8.0\CsmMassDataCheck.dll
+python tests\core\test_multiprocess.py --a build\win64\mp_a.exe --b build\win64\mp_b.exe
+python tests\core\test_cross_language.py --library build\win64\csm_massdata.dll `
+  --c-exe build\win64\mp_b.exe --python-worker tests\core\mp_python_worker.py
+python tests\core\test_csharp_cross.py --library build\win64\csm_massdata.dll `
+  --c-exe build\win64\mp_b.exe --csharp-dll tests\core\csharp\bin\Debug\net8.0\CsmMassDataCheck.dll
 ```
 
 强制结束写进程并验证恢复的用例：
 
 ```powershell
-python core\tests\test_crash_recovery.py --library build\win64\csm_massdata.dll `
-  --python-worker core\tests\crash_writer.py
+python tests\core\test_crash_recovery.py --library build\win64\csm_massdata.dll `
+  --python-worker tests\core\crash_writer.py
 ```
 
 区域生命周期与锁的回归用例覆盖环境变量校验、退出清理、附加与退出的竞争、中断写入恢复、同进程多副本并发与状态共享、跨进程状态隔离、控制记录序号、读负载下的写入延迟，以及 POSIX 上的 `fork()`：
 
 ```powershell
-python core\tests\test_lifecycle.py --library build\win64\csm_massdata.dll `
+python tests\core\test_lifecycle.py --library build\win64\csm_massdata.dll `
   --worker build\win64\lifecycle_worker.exe
 ```
 
@@ -121,45 +122,45 @@ python core\tests\test_lifecycle.py --library build\win64\csm_massdata.dll `
 默认实例隔离用例在没有显式区域名的两个子进程下运行，由名为 `labview.exe` 的启动器建立父进程关系：
 
 ```powershell
-python core\tests\test_labview_scope.py --launcher build\win64\labview.exe `
+python tests\core\test_labview_scope.py --launcher build\win64\labview.exe `
   --a build\win64\mp_a.exe --b build\win64\mp_b.exe
 ```
 
 POSIX 目录安全测试预建宽权限区域目录和符号链接，确认核心拒绝附加：
 
 ```bash
-python core/tests/test_posix_directory_security.py --library build/linux64/libcsm_massdata.so
+python tests/core/test_posix_directory_security.py --library build/linux64/libcsm_massdata.so
 ```
 
 跨位数用例把一个 32 位工作进程和一个 64 位工作进程放进同一个显式区域：
 
 ```powershell
-python core\tests\test_multiprocess.py --a build\win32\mp_a.exe --b build\win64\mp_b.exe
+python tests\core\test_multiprocess.py --a build\win32\mp_a.exe --b build\win64\mp_b.exe
 ```
 
 示例验证包含 Python、原生 C 和 C# 的自测及三语言之间的双向生成/验证：
 
 ```powershell
-python core\tests\test_examples.py `
+python tests\core\test_examples.py `
   --library example\5. multi-language\python\win64\csm_massdata.dll `
   --native example\5. multi-language\native\win64\csm_feature.dll `
-  --csharp-test example\5. multi-language\csharp\win64\net8.0\CsmFeature.Test.dll
+  --csharp-test tests\example\csharp\CsmFeature.Test\bin\Release\net8.0\CsmFeature.Test.dll
 ```
 
 跨进程并发争用与尾延迟基准需要先构建 `bench_contention_worker`（`BUILD_TESTING=ON` 时会自动构建）：
 
 ```bash
-python core/tests/bench_contention.py --worker build/core/bin/bench_contention_worker --output-dir benchmark-results
+python tests/core/bench_contention.py --worker build/core/bin/bench_contention_worker --output-dir benchmark-results
 ```
 
 默认运行 64 B、4 KiB、64 KiB 三个载荷用例，输出 `contention_summary.csv` 与 `contention_raw.csv.gz`；加 `--smoke` 可运行短用例验证测试框架。
 
-C# 核心测试包装位于 `core/tests/csharp/CsmMassData/`，需要 .NET 8 SDK。MSTest 测试项目使用 `Microsoft.NET.Test.Sdk`、`MSTest.TestAdapter` 和 `MSTest.TestFramework` 三个标准包，需要从 NuGet 还原。检查程序不依赖包：
+C# 核心测试包装位于 `tests/core/csharp/CsmMassData/`，需要 .NET 8 SDK。MSTest 测试项目使用 `Microsoft.NET.Test.Sdk`、`MSTest.TestAdapter` 和 `MSTest.TestFramework` 三个标准包，需要从 NuGet 还原。检查程序不依赖包：
 
 ```powershell
-dotnet build core\tests\csharp\CsmMassDataCheck.csproj
-dotnet core\tests\csharp\bin\Debug\net8.0\CsmMassDataCheck.dll
-dotnet test core\tests\csharp\mstest\CsmMassData.Tests.sln -c Release
+dotnet build tests\core\csharp\CsmMassDataCheck.csproj
+dotnet tests\core\csharp\bin\Debug\net8.0\CsmMassDataCheck.dll
+dotnet test tests\core\csharp\mstest\CsmMassData.Tests.sln -c Release
 ```
 
 ## CI

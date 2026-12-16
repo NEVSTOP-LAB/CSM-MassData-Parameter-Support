@@ -34,7 +34,7 @@
 | 1 MiB | 8163.17 | 122.5 | 5345.25 | 187.1 |
 | 16 MiB | 8086.51 | 1978.6 | 7898.60 | 2025.7 |
 
-### C# 测试包装（core/tests/csharp/CsmMassData）
+### C# 测试包装（tests/core/csharp/CsmMassData）
 
 | 载荷 | 写入 MiB/s | 写入每次 µs | 读取 MiB/s | 读取每次 µs |
 | --- | ---: | ---: | ---: | ---: |
@@ -44,7 +44,7 @@
 | 1 MiB | 7494.99 | 133.4 | 2636.22 | 379.3 |
 | 16 MiB | 7843.10 | 2040.0 | 3678.59 | 4349.5 |
 
-### Python 测试包装（core/tests/python/csm_massdata.py）
+### Python 测试包装（tests/core/python/csm_massdata.py）
 
 | 载荷 | 写入 MiB/s | 写入每次 µs | 读取 MiB/s | 读取每次 µs |
 | --- | ---: | ---: | ---: | ---: |
@@ -64,7 +64,7 @@
 
 ## 跨进程并发争用与尾延迟（Linux 托管 runner）
 
-在 GitHub Actions 的 `ubuntu-latest`（x64）和 `ubuntu-24.04-arm`（ARM64）上运行 `core/tests/bench_contention.py`。托管 runner 是共享虚拟机，未设置 CPU 亲和性或实时优先级；下列结果用于回归观察，不作为固定性能门槛或实时性能保证。
+在 GitHub Actions 的 `ubuntu-latest`（x64）和 `ubuntu-24.04-arm`（ARM64）上运行 `tests/core/bench_contention.py`。托管 runner 是共享虚拟机，未设置 CPU 亲和性或实时优先级；下列结果用于回归观察，不作为固定性能门槛或实时性能保证。
 
 每个用例使用独立区域，启动 4 个写进程和 4 个读进程并发运行，单进程单线程。初始化进程先写入一个固定目标数据并把参数写入文件；写进程在目标数据之后的环形区域持续写入，容量预留保证目标区域不被覆盖；读进程并发读取目标参数，每次读取都校验长度和内容。所有调用返回 `OK`，读校验无错误。延迟只统计核心 API 调用耗时（单调时钟），内容校验在计时区间之外。每个进程的调用次数为 64 B / 4 KiB / 64 KiB 分别 10000 / 3000 / 1000 次，预热 64 / 16 / 8 次；表中为同角色所有进程合并后的分位数。
 
@@ -99,13 +99,13 @@
 ./build/win64/bench_core.exe
 
 # Python 测试包装
-python core/tests/bench_python.py --library build/win64/csm_massdata.dll
+python tests/core/bench_python.py --library build/win64/csm_massdata.dll
 
 # C# 检查程序
-dotnet core/tests/csharp/bin/Debug/net8.0/CsmMassDataCheck.dll bench
+dotnet tests/core/csharp/bin/Debug/net8.0/CsmMassDataCheck.dll bench
 
 # 跨进程并发争用与尾延迟（Linux 构建产物在 build/core/bin）
-python core/tests/bench_contention.py --worker build/core/bin/bench_contention_worker \
+python tests/core/bench_contention.py --worker build/core/bin/bench_contention_worker \
   --output-dir benchmark-results
 ```
 

@@ -1,6 +1,6 @@
 # C# 正弦波测试功能库
 
-`CsmFeature/` 是调用共享核心 `csm_massdata` 的 C# 功能类库，`CsmFeature.Test/` 是对应的测试程序。类库同时面向 `net48` 和 `net8.0`；Windows x86/x64 的编译产物及匹配位数的 `csm_massdata.dll` 位于 `win32/`、`win64/` 下的 `net48/` 与 `net8.0/` 目录。
+`CsmFeature/` 是调用共享核心 `csm_massdata` 的 C# 功能类库，测试程序位于 [tests/example/csharp/CsmFeature.Test/](../../../../tests/example/csharp/CsmFeature.Test/)。类库同时面向 `net48` 和 `net8.0`；Windows x86/x64 的编译产物及匹配位数的 `csm_massdata.dll` 位于 `win32/`、`win64/` 下的 `net48/` 与 `net8.0/` 目录。
 
 公开类为 `CsmFeature.SineFeature`：
 
@@ -24,8 +24,8 @@ LabVIEW 的 .NET Framework 构造器节点使用与 LabVIEW 位数匹配的程�
 
 ```powershell
 dotnet build "example\5. multi-language\csharp\CsmFeature\CsmFeature.csproj" -c Debug -f net48 -p:PlatformTarget=x86 -o "example\5. multi-language\csharp\win32\net48" -t:Rebuild
-dotnet build "example\5. multi-language\csharp\CsmFeature.Test\CsmFeature.Test.csproj" -c Release -f net8.0 -p:PlatformTarget=x64
-dotnet "example\5. multi-language\csharp\CsmFeature.Test\bin\Release\net8.0\CsmFeature.Test.dll"
+dotnet build "tests\example\csharp\CsmFeature.Test\CsmFeature.Test.csproj" -c Release -f net8.0 -p:PlatformTarget=x64
+dotnet "tests\example\csharp\CsmFeature.Test\bin\Release\net8.0\CsmFeature.Test.dll"
 ```
 
 测试程序也支持 `generate <argument-file> <sample-count> <sample-rate> <frequency> <amplitude> <offset> <phase>` 和 `verify <argument-file> <sample-rate>` 命令，供跨语言测试使用。
