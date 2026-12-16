@@ -34,3 +34,7 @@
 build/
 .zig-cache/
 .tmp/
+
+# Test executables and related files
+CsmFeature.Test.*
+test_csm_feature.exe
