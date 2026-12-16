@@ -5,7 +5,7 @@
 - 生成一帧参数可调的正弦波 DBL 数组，写入共享区域并返回带 `DataType:1D DBL` 的 MassData 参数。
 - 读取 MassData 参数中的 DBL 波形，计算并返回正弦波参数与拟合残差。
 
-LabVIEW 侧可通过 CLFN 调用 C DLL、通过 .NET 节点调用 C# DLL、通过 Python 节点调用 Python 模块。生成函数每次调用写入一帧，LabVIEW 可循环调用并在 LabVIEW 中解析返回的参数字符串；验证函数接收 LabVIEW 打包后的 MassData 参数。
+LabVIEW 侧可通过 CLFN 调用 C DLL、通过 .NET 节点调用 C# DLL、通过 System Exec 调用 Python 模块命令行。生成函数每次调用写入一帧，LabVIEW 可循环调用并在 LabVIEW 中解析返回的参数字符串；验证函数接收 LabVIEW 打包后的 MassData 参数。
 
 ## 波形约定
 
@@ -100,12 +100,24 @@ dotnet build "example\5. multi-language\csharp\CsmFeature.Test\CsmFeature.Test.c
 
 ## Python 功能模块
 
-[example/5. multi-language/python/csm_feature.py](../example/5.%20multi-language/python/csm_feature.py) 直接使用 ctypes 调用 `csm_massdata`，不依赖示例外的绑定模块。可由 LabVIEW Python 节点调用的函数：
+[example/5. multi-language/python/csm_feature.py](../example/5.%20multi-language/python/csm_feature.py) 直接使用 ctypes 调用 `csm_massdata`，不依赖示例外的绑定模块。模块函数：
 
 - `generate_sine_massdata(sample_count, sample_rate, frequency, amplitude, offset, phase) -> str`
 - `verify_sine_massdata(argument, sample_rate) -> list[float]`，返回 `[amplitude, frequency, phase, offset, residual]`
 
+命令行子命令（供 LabVIEW System Exec 等外部进程调用）：
+
+```powershell
+python "example\5. multi-language\python\csm_feature.py" generate <sample_count> <sample_rate> <frequency> <amplitude> <offset> <phase>
+python "example\5. multi-language\python\csm_feature.py" verify "<argument>" <sample_rate>
+```
+
+`generate` 输出 MassData 参数；`verify` 输出以空格分隔的 `[amplitude, frequency, phase, offset, residual]`。出错时写入标准错误并返回 1。
+
 参数无效或核心返回非零状态时抛出 `CsmFeatureError`，异常的 `status` 属性保存核心状态码。模块按解释器位数查找同目录的 `python/win64/csm_massdata.dll` 或 `python/win32/csm_massdata.dll`，也可通过 `CSM_MASSDATA_LIBRARY` 指定核心库路径。
+
+> [!NOTE]
+> `csm-massdata pythonnode example.vi` 需在定义 `CSM_MASSDATA_VERSION==2` 的工程中运行，通过 System Exec 调用上述命令，使用 PATH 中的 `python`，其位数需与 LabVIEW 和 `csm_massdata` 库匹配。
 
 测试脚本：
 

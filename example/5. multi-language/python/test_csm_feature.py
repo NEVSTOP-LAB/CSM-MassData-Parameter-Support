@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import io
 import math
 import os
 import pathlib
 import sys
+from contextlib import redirect_stdout
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
@@ -18,6 +20,7 @@ from csm_feature import (  # noqa: E402
     SINE_DATA_TYPE,
     CsmFeatureError,
     generate_sine_massdata,
+    main,
     verify_sine_massdata,
 )
 
@@ -51,10 +54,31 @@ def check_case(sample_count: int, sample_rate: float, frequency: float,
         raise AssertionError(f"residual too large: {result}")
 
 
-def main() -> int:
+def check_cli() -> None:
+    generate_output = io.StringIO()
+    with redirect_stdout(generate_output):
+        status = main(["generate", "64", "1000.0", "20.0", "1.0", "0.0", "0.0"])
+    if status != 0:
+        raise AssertionError(f"CLI generate 应成功：{status}")
+    argument = generate_output.getvalue()
+    if not argument.startswith("<MassData>") or f";DataType:{SINE_DATA_TYPE}" not in argument:
+        raise AssertionError(f"CLI generate 输出错误：{argument}")
+
+    verify_output = io.StringIO()
+    with redirect_stdout(verify_output):
+        status = main(["verify", argument, "1000.0"])
+    if status != 0:
+        raise AssertionError(f"CLI verify 应成功：{status}")
+    values = [float(value) for value in verify_output.getvalue().split()]
+    if len(values) != RESULT_COUNT:
+        raise AssertionError(f"CLI verify 输出数量错误：{values}")
+
+
+def main_entry() -> int:
     check_case(512, 1000.0, 37.5, 2.25, -0.75, 0.4)
     check_case(256, 1000.0, 50.0, 1.5, 0.25, -0.6)
     check_case(MIN_SAMPLES, 1000.0, 100.0, 1.0, 0.0, 0.3)
+    check_cli()
     try:
         generate_sine_massdata(3, 1000.0, 50.0, 1.0, 0.0, 0.0)
     except CsmFeatureError:
@@ -66,4 +90,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main_entry())

@@ -1,20 +1,22 @@
 """正弦波 MassData 测试模块。
 
-模块直接调用共享核心 ``csm_massdata``，供 LabVIEW Python 节点或其他 Python
-程序使用：
+模块直接调用共享核心 ``csm_massdata``，供 LabVIEW Python 节点、命令行或
+其他 Python 程序使用：
 - ``generate_sine_massdata``：生成一帧 1D DBL 正弦波并返回 MassData 参数；
 - ``verify_sine_massdata``：读取 MassData 中的 1D DBL 波形并计算正弦参数。
+- 命令行 ``generate`` 与 ``verify`` 子命令供 System Exec 等外部进程调用。
 """
 
 from __future__ import annotations
 
+import argparse
 import ctypes
 import math
 import os
 import pathlib
 import struct
 import sys
-from typing import List, Sequence
+from typing import List, Optional, Sequence
 
 SINE_DATA_TYPE = "1D DBL"
 MIN_SAMPLES = 4
@@ -325,10 +327,56 @@ def verify_sine_massdata(argument: str, sample_rate: float) -> List[float]:
     return [amplitude, frequency, phase, offset, residual]
 
 
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="正弦波 MassData 命令行接口。")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    generate_parser = subparsers.add_parser("generate", help="生成正弦波并输出 MassData 参数。")
+    generate_parser.add_argument("sample_count", type=int)
+    generate_parser.add_argument("sample_rate", type=float)
+    generate_parser.add_argument("frequency", type=float)
+    generate_parser.add_argument("amplitude", type=float)
+    generate_parser.add_argument("offset", type=float)
+    generate_parser.add_argument("phase", type=float)
+
+    verify_parser = subparsers.add_parser("verify", help="解析 MassData 参数并输出拟合参数。")
+    verify_parser.add_argument("argument")
+    verify_parser.add_argument("sample_rate", type=float)
+    return parser
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """执行命令行接口，成功时把结果写入标准输出，失败时写入标准错误并返回 1。"""
+    args = _build_parser().parse_args(argv)
+    try:
+        if args.command == "generate":
+            argument = generate_sine_massdata(
+                args.sample_count,
+                args.sample_rate,
+                args.frequency,
+                args.amplitude,
+                args.offset,
+                args.phase,
+            )
+            sys.stdout.write(argument)
+        else:
+            result = verify_sine_massdata(args.argument, args.sample_rate)
+            sys.stdout.write(" ".join(f"{value:.17g}" for value in result))
+    except CsmFeatureError as error:
+        sys.stderr.write(f"{error}\n")
+        return 1
+    return 0
+
+
 __all__ = [
     "SINE_DATA_TYPE",
     "RESULT_COUNT",
     "CsmFeatureError",
     "generate_sine_massdata",
     "verify_sine_massdata",
+    "main",
 ]
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
