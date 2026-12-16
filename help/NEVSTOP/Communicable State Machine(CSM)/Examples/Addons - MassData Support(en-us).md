@@ -1,5 +1,8 @@
 # CSM MassData Support Addon
 
+> [!NOTE]
+> The public VIs select the shared-core implementation with the Conditional Disable Structure symbol `CSM_MASSDATA_VERSION==2`. This repository's project defines `CSM_MASSDATA_VERSION,2` in `CCSymbols`; in another LabVIEW project, define the same symbol in the project's Conditional Disable Settings. Without the symbol, the `Default` branch keeps the legacy FGV implementation. See `docs/labview.md` for details.
+
 ## MassData Argument Format (1. MassData Argument Format.vi)
 
 ### Overview

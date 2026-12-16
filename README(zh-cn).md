@@ -38,7 +38,7 @@ MassData Support 基于以下简单而有效的原理：
 
 - MassData 内部使用循环缓冲区
 - 缓冲区满后，新数据从头部开始覆盖旧数据
-- 被覆盖的数据无法恢复，解码将失败
+- 被覆盖的数据无法恢复，旧参数读取当前位置的数据，不检测覆盖
 - 同一应用内的所有 CSM 模块共享同一 MassData 缓冲区
 
 ## 最佳实践
@@ -52,6 +52,13 @@ MassData Support 基于以下简单而有效的原理：
 ## 安装
 
 通过 VIPM（VI Package Manager）安装。安装后，可在 CSM 插件选板中找到。
+
+## LabVIEW 共享核心实现
+
+插件中的公开 VI 通过条件禁用结构选择共享核心实现：`CSM_MASSDATA_VERSION==2` 分支调用共享核心库，`Default` 分支保留旧 FGV 实现。本仓库工程在 `CCSymbols` 中定义 `CSM_MASSDATA_VERSION,2`。在其他 LabVIEW 工程中使用这些公开 VI 时，需要在该工程的条件禁用设置中定义同名符号，才能选中共享核心实现。详细说明见 [docs/labview.md](docs/labview.md)。
+
+> [!NOTE]
+> 未定义 `CSM_MASSDATA_VERSION==2` 时，公开 VI 使用 `Default` 分支中的旧 FGV 实现。
 
 ## 使用方法
 
@@ -67,10 +74,13 @@ MassData Support 基于以下简单而有效的原理：
 2. 在前面板显示 MassData 缓存状态
 3. 在非 CSM 框架中使用 MassData
 4. 在 CSM 框架中使用 MassData
+5. 与 C/C++、C#、Python 共享 MassData（[说明](docs/examples.md)）
 
 ## 开发环境
 
 LabVIEW 2017 或更高版本
+
+共享核心的设计、接口、构建和验证状态见 [docs](docs/README.md)。
 
 ## 许可证
 

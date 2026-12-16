@@ -38,7 +38,7 @@ The reference string contains three fields — `flag`, `start position`, and `si
 
 - MassData uses a circular buffer internally
 - When the buffer is full, new data overwrites old data from the beginning
-- Overwritten data cannot be recovered; decoding will fail
+- Overwritten data cannot be recovered; an old reference reads the current contents without detecting overwrite
 - All CSM modules in the same application share the same MassData buffer
 
 ## Best Practices
@@ -52,6 +52,13 @@ The reference string contains three fields — `flag`, `start position`, and `si
 ## Installation
 
 Install via VIPM (VI Package Manager). After installation, find it in the CSM add-ons palette.
+
+## LabVIEW Shared Core
+
+The public VIs in this add-on use a Conditional Disable Structure to select the shared-core implementation. The `CSM_MASSDATA_VERSION==2` branch calls the shared core library, while the `Default` branch keeps the legacy FGV implementation. This repository's project defines `CSM_MASSDATA_VERSION,2` in `CCSymbols`. When using these VIs in another LabVIEW project, define the same symbol in that project's Conditional Disable Settings to select the shared-core implementation. See [docs/labview.md](docs/labview.md) for details.
+
+> [!NOTE]
+> Without the `CSM_MASSDATA_VERSION==2` symbol, the public VIs use the legacy FGV implementation in the `Default` branch.
 
 ## Usage
 
@@ -67,10 +74,13 @@ See the example folder for demonstrations of:
 2. Displaying MassData cache status on the front panel
 3. Using MassData in non-CSM frameworks
 4. Using MassData with CSM
+5. Sharing MassData with C/C++, C# and Python ([guide](docs/examples.md))
 
 ## Development Environment
 
 LabVIEW 2017 or later
+
+Shared-core design, interfaces, build and verification status are documented under [docs](docs/README.md).
 
 ## License
 
