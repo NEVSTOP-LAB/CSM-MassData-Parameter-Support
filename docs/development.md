@@ -164,7 +164,7 @@ dotnet test core\tests\csharp\mstest\CsmMassData.Tests.sln -c Release
 
 ## CI
 
-`.github/workflows/core-ci.yml` 在 `ubuntu-latest`、`ubuntu-24.04-arm` 和 `windows-latest` 上使用托管运行器执行：
+`.github/workflows/core-ci.yml` 在 `main` 推送、相关 PR 变更或手动触发时，使用 `ubuntu-latest`、`ubuntu-24.04-arm` 和 `windows-latest` 托管运行器执行：
 
 - CMake 配置和 Release 构建。
 - 独立的 Native C/C++ 测试步骤：`core_behavior`、`native_cpp` 和 `example_feature`（CTest 标签 `native`）。

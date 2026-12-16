@@ -2,6 +2,8 @@ name: Core CI
 
 on:
   push:
+    branches:
+      - main
     paths:
       - 'core/**'
       - 'example/5. multi-language/**'

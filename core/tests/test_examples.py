@@ -113,7 +113,8 @@ def run_csharp(command: list[str], env: dict[str, str]) -> str:
         env=env,
         check=False,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=30,
     )
     if result.returncode != 0:
@@ -306,7 +307,7 @@ def main() -> int:
             argument_file.write_text(invalid_argument, encoding="ascii")
             result = subprocess.run(
                 csharp_base + ["verify", str(argument_file), repr(sample_rate)],
-                env=env, capture_output=True, text=True, timeout=30)
+                env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=30)
             if result.returncode == 0 or "CsmFeatureException status=-3:" not in result.stderr:
                 raise AssertionError(f"C# did not reject invalid flattened array: {result.stderr}")
 
