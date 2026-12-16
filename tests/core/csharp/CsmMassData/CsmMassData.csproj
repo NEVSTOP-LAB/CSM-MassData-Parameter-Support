@@ -6,6 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PlatformTarget Condition="'$(OS)' == 'Windows_NT' and '$(PlatformTarget)' == ''">x64</PlatformTarget>
+    <AssemblyName>CsmMassData</AssemblyName>
+    <AssemblyName Condition="'$(PlatformTarget)' == 'x86' or '$(PlatformTarget)' == 'x64'">CsmMassData.$(PlatformTarget)</AssemblyName>
   </PropertyGroup>
 
 </Project>

@@ -13,6 +13,7 @@ import ctypes
 import enum
 import os
 import pathlib
+import platform
 import re
 import struct
 import sys
@@ -72,26 +73,38 @@ class _NativeOperation(ctypes.Structure):
     _fields_ = [("start", ctypes.c_int32), ("size", ctypes.c_int32), ("total", ctypes.c_int32)]
 
 
+def _architecture_tag() -> str:
+    if struct.calcsize("P") * 8 == 32:
+        return "x86"
+    machine = platform.machine().lower()
+    if machine in ("arm64", "aarch64") or machine.startswith("arm64"):
+        return "arm64"
+    return "x64"
+
+
+def _library_names() -> Tuple[str, ...]:
+    tag = _architecture_tag()
+    if sys.platform.startswith("win"):
+        return (f"csm_massdata.{tag}.dll",)
+    return (f"libcsm_massdata.{tag}.so", f"libcsm_massdata.{tag}.so.1")
+
+
 def _library_path() -> str:
     configured = os.environ.get("CSM_MASSDATA_LIBRARY")
     if configured:
         return configured
     module_directory = pathlib.Path(__file__).resolve().parent
     root = module_directory.parents[2]
-    names = (
-        "csm_massdata.dll",
-        "libcsm_massdata.so",
-        "libcsm_massdata.so.1",
-    )
+    names = _library_names()
     bits = struct.calcsize("P") * 8
-    platform = "win" if sys.platform.startswith("win") else "linux"
-    for directory in (module_directory, root / "build" / f"{platform}{bits}",
+    os_family = "win" if sys.platform.startswith("win") else "linux"
+    for directory in (module_directory, root / "build" / f"{os_family}{bits}",
                       root / "build" / "bin"):
         for name in names:
             candidate = directory / name
             if candidate.is_file():
                 return str(candidate)
-    return "csm_massdata"
+    return names[0]
 
 
 _lib = ctypes.CDLL(_library_path())

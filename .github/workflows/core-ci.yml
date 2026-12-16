@@ -88,8 +88,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           CORE="$GITHUB_WORKSPACE/build/core"
-          echo "CSM_MASSDATA_LIBRARY=$(find -L "$CORE" -name libcsm_massdata.so -type f | head -n 1)" >> "$GITHUB_ENV"
-          echo "CSM_FEATURE_LIBRARY=$(find "$CORE" -name libcsm_feature.so -type f | head -n 1)" >> "$GITHUB_ENV"
+          echo "CSM_MASSDATA_LIBRARY=$(find -L "$CORE" -name 'libcsm_massdata.*.so' -type f | head -n 1)" >> "$GITHUB_ENV"
+          echo "CSM_FEATURE_LIBRARY=$(find -L "$CORE" -name 'libcsm_feature.*.so' -type f | head -n 1)" >> "$GITHUB_ENV"
           echo "CSM_BENCH_CORE=$(find "$CORE" -name bench_core -type f | head -n 1)" >> "$GITHUB_ENV"
           echo "CSM_BENCH_CONTENTION=$(find "$CORE" -name bench_contention_worker -type f | head -n 1)" >> "$GITHUB_ENV"
           echo "CSM_CSHARP_TEST=$GITHUB_WORKSPACE/tests/example/csharp/CsmFeature.Test/bin/Release/net8.0/CsmFeature.Test.dll" >> "$GITHUB_ENV"
@@ -98,16 +98,16 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $library = (Get-ChildItem build/core -Recurse -Filter csm_massdata.dll | Select-Object -First 1).FullName
-          $feature = (Get-ChildItem build/core -Recurse -Filter csm_feature.dll | Select-Object -First 1).FullName
+          $library = (Get-ChildItem build/core -Recurse -Filter 'csm_massdata.*.dll' | Select-Object -First 1).FullName
+          $feature = (Get-ChildItem build/core -Recurse -Filter 'csm_feature.*.dll' | Select-Object -First 1).FullName
           $bench = (Get-ChildItem build/core -Recurse -Filter bench_core.exe | Select-Object -First 1).FullName
           "CSM_MASSDATA_LIBRARY=$library" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "CSM_FEATURE_LIBRARY=$feature" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "CSM_BENCH_CORE=$bench" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           $csharpTest = if ('${{ matrix.name }}' -eq 'windows-x86') {
-            'tests/example/csharp/CsmFeature.Test/bin/Release/net48/CsmFeature.Test.exe'
+            'tests/example/csharp/CsmFeature.Test/bin/Release/net48/CsmFeature.Test.x86.exe'
           } else {
-            'tests/example/csharp/CsmFeature.Test/bin/Release/net8.0/CsmFeature.Test.dll'
+            'tests/example/csharp/CsmFeature.Test/bin/Release/net8.0/CsmFeature.Test.x64.dll'
           }
           "CSM_CSHARP_TEST=$csharpTest" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
@@ -133,7 +133,14 @@ jobs:
 
       - name: Benchmarks
         if: matrix.name != 'windows-x86'
-        run: python tests/core/run_benchmarks.py --csharp-check tests/core/csharp/bin/Release/net8.0/CsmMassDataCheck.dll --output-dir benchmark-results
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            check="tests/core/csharp/bin/Release/net8.0/CsmMassDataCheck.x64.dll"
+          else
+            check="tests/core/csharp/bin/Release/net8.0/CsmMassDataCheck.dll"
+          fi
+          python tests/core/run_benchmarks.py --csharp-check "$check" --output-dir benchmark-results
 
       - name: Cross-process contention benchmark (Linux)
         if: runner.os == 'Linux'

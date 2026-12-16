@@ -29,9 +29,12 @@ public static class TestBootstrap
             {
                 string platform = OperatingSystem.IsWindows() ? "win" : "linux";
                 string bits = Environment.Is64BitProcess ? "64" : "32";
+                string tag = Environment.Is64BitProcess
+                    ? (System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString() == "Arm64" ? "arm64" : "x64")
+                    : "x86";
                 string library = OperatingSystem.IsWindows()
-                    ? Path.Combine(directory.FullName, "build", platform + bits, "csm_massdata.dll")
-                    : Path.Combine(directory.FullName, "build", platform + bits, "libcsm_massdata.so");
+                    ? Path.Combine(directory.FullName, "build", platform + bits, $"csm_massdata.{tag}.dll")
+                    : Path.Combine(directory.FullName, "build", platform + bits, $"libcsm_massdata.{tag}.so");
                 if (File.Exists(library))
                 {
                     Environment.SetEnvironmentVariable("CSM_MASSDATA_LIBRARY", library);

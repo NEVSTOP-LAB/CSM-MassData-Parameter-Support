@@ -45,7 +45,7 @@ cmake --build build/core --config Release --target csm_feature test_csm_feature
 - 核心库与公开头文件：`addons/MassData-Parameter/lib/`。
 - Windows x86/x64 原生示例：`example/5. multi-language/native/win32|win64/`。
 - Windows x86/x64 C# 示例：`example/5. multi-language/csharp/win32|win64/net48|net8.0/`。
-- Windows x86/x64 Python 核心库：`example/5. multi-language/python/win32|win64/csm_massdata.dll`。
+- Windows x86/x64 Python 核心库：`example/5. multi-language/python/win32/csm_massdata.x86.dll`、`win64/csm_massdata.x64.dll`。
 
 Windows runner 还会在临时目录构建并运行各语言测试程序，不提交测试程序产物；Linux runner 只构建并测试核心库，不提交 Linux 示例产物。工作流使用 GitHub 自动提供的 `GITHUB_TOKEN`，需要仓库允许其写入内容；受保护分支还需要允许该令牌推送。工作流使用 `GITHUB_TOKEN` 推送的提交不会触发其他依赖 `push` 的 GitHub Actions 工作流。
 
@@ -62,8 +62,8 @@ Windows 也可使用 Zig 0.14.1 直接调用 C 编译器：
 
 ```powershell
 zig cc -target x86_64-windows-gnu -std=c11 -O2 -DCSM_MASSDATA_BUILD `
-  -Icore/include -shared core/src/csm_massdata.c -o build/win64/csm_massdata.dll `
-  -Wl,--out-implib,build/win64/libcsm_massdata.dll.a
+  -Icore/include -shared core/src/csm_massdata.c -o build/win64/csm_massdata.x64.dll `
+  -Wl,--out-implib,build/win64/libcsm_massdata.x64.dll.a
 ```
 
 Linux 桌面目标交叉编译：
@@ -71,7 +71,7 @@ Linux 桌面目标交叉编译：
 ```bash
 zig cc -target x86_64-linux-gnu -std=c11 -O2 -fPIC -pthread `
   -DCSM_MASSDATA_BUILD -Icore/include -shared core/src/csm_massdata.c `
-  -o build/linux64/libcsm_massdata.so
+  -o build/linux64/libcsm_massdata.x64.so
 ```
 
 32 位 Windows 目标使用 `-target x86-windows-gnu` 并输出到 `build/win32`；32 位 Linux 使用 `-target x86-linux-gnu` 和 `build/linux32`。核心区域容量上限为 1 GiB；32 位进程仍必须能映射整个数据区。
@@ -89,7 +89,7 @@ ctest --test-dir build/core -L native --output-on-failure
 Python 核心测试使用 `tests/core/python/csm_massdata.py` 包装，运行前设置独立区域和核心库路径：
 
 ```powershell
-$env:CSM_MASSDATA_LIBRARY = (Resolve-Path "build\core\bin\Release\csm_massdata.dll").Path
+$env:CSM_MASSDATA_LIBRARY = (Resolve-Path "build\core\bin\Release\csm_massdata.x64.dll").Path
 python tests\core\python\test_csm_massdata.py
 ```
 
@@ -97,23 +97,23 @@ python tests\core\python\test_csm_massdata.py
 
 ```powershell
 python tests\core\test_multiprocess.py --a build\win64\mp_a.exe --b build\win64\mp_b.exe
-python tests\core\test_cross_language.py --library build\win64\csm_massdata.dll `
+python tests\core\test_cross_language.py --library build\win64\csm_massdata.x64.dll `
   --c-exe build\win64\mp_b.exe --python-worker tests\core\mp_python_worker.py
-python tests\core\test_csharp_cross.py --library build\win64\csm_massdata.dll `
-  --c-exe build\win64\mp_b.exe --csharp-dll tests\core\csharp\bin\Debug\net8.0\CsmMassDataCheck.dll
+python tests\core\test_csharp_cross.py --library build\win64\csm_massdata.x64.dll `
+  --c-exe build\win64\mp_b.exe --csharp-dll tests\core\csharp\bin\Debug\net8.0\CsmMassDataCheck.x64.dll
 ```
 
 强制结束写进程并验证恢复的用例：
 
 ```powershell
-python tests\core\test_crash_recovery.py --library build\win64\csm_massdata.dll `
+python tests\core\test_crash_recovery.py --library build\win64\csm_massdata.x64.dll `
   --python-worker tests\core\crash_writer.py
 ```
 
 区域生命周期与锁的回归用例覆盖环境变量校验、退出清理、附加与退出的竞争、中断写入恢复、同进程多副本并发与状态共享、跨进程状态隔离、控制记录序号、读负载下的写入延迟，以及 POSIX 上的 `fork()`：
 
 ```powershell
-python tests\core\test_lifecycle.py --library build\win64\csm_massdata.dll `
+python tests\core\test_lifecycle.py --library build\win64\csm_massdata.x64.dll `
   --worker build\win64\lifecycle_worker.exe
 ```
 
@@ -129,7 +129,7 @@ python tests\core\test_labview_scope.py --launcher build\win64\labview.exe `
 POSIX 目录安全测试预建宽权限区域目录和符号链接，确认核心拒绝附加：
 
 ```bash
-python tests/core/test_posix_directory_security.py --library build/linux64/libcsm_massdata.so
+python tests/core/test_posix_directory_security.py --library build/linux64/libcsm_massdata.x64.so
 ```
 
 跨位数用例把一个 32 位工作进程和一个 64 位工作进程放进同一个显式区域：
@@ -142,9 +142,9 @@ python tests\core\test_multiprocess.py --a build\win32\mp_a.exe --b build\win64\
 
 ```powershell
 python tests\core\test_examples.py `
-  --library example\5. multi-language\python\win64\csm_massdata.dll `
-  --native example\5. multi-language\native\win64\csm_feature.dll `
-  --csharp-test tests\example\csharp\CsmFeature.Test\bin\Release\net8.0\CsmFeature.Test.dll
+  --library example\5. multi-language\python\win64\csm_massdata.x64.dll `
+  --native example\5. multi-language\native\win64\csm_feature.x64.dll `
+  --csharp-test tests\example\csharp\CsmFeature.Test\bin\Release\net8.0\CsmFeature.Test.x64.dll
 ```
 
 跨进程并发争用与尾延迟基准需要先构建 `bench_contention_worker`（`BUILD_TESTING=ON` 时会自动构建）：
@@ -159,7 +159,7 @@ C# 核心测试包装位于 `tests/core/csharp/CsmMassData/`，需要 .NET 8 SDK
 
 ```powershell
 dotnet build tests\core\csharp\CsmMassDataCheck.csproj
-dotnet tests\core\csharp\bin\Debug\net8.0\CsmMassDataCheck.dll
+dotnet tests\core\csharp\bin\Debug\net8.0\CsmMassDataCheck.x64.dll
 dotnet test tests\core\csharp\mstest\CsmMassData.Tests.sln -c Release
 ```
 
@@ -196,7 +196,7 @@ ctest --test-dir build/core -L native --output-on-failure
 - Python 核心测试 20 项通过；`test_csm_feature.py` 通过。
 - C# `CsmFeature.Test` 的 `net48`/`net8.0` 与 x86/x64 组合均通过。
 - `test_examples.py` 通过 Python/native/C# 自测及双向跨语言生成、解析检查。
-- 示例产物目录中的 `csm_massdata.dll`、`csm_feature.dll` 与测试程序位数匹配。
+- 示例产物目录中的 `csm_massdata.x86/x64.dll`、`csm_feature.x86/x64.dll` 与测试程序位数匹配。
 - LabVIEW 中通过 CLFN、.NET 节点和 Python 节点加载示例 DLL/模块的完整界面交互验证。
 - 32 位 LabVIEW、Python 和 .NET 运行时的完整交互验证。
 

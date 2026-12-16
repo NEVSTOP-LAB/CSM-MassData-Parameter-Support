@@ -13,7 +13,7 @@
 - `CSM - MassData Data Type String.vi`：从参数中解析 `DataType:` 字段。
 - `CSM - MassData Parameter Status.vi`：调用 `CSM_MassDataParameterStatus`，输出 `Active Read Operation`、`Active Write Operation` 和 `Cache Size`。
 
-共享核心通过 `addons/MassData-Parameter/lib/<平台>/` 中与进程位数匹配的 `csm_massdata` 动态库加载，接口约定见 [c-abi.md](c-abi.md)。状态记录的 `Start`、`Size`、`Total` 为 I32；`Active Read Operation` 与 `Active Write Operation` 对应核心的读写操作记录。
+共享核心通过 `addons/MassData-Parameter/lib/<平台>/` 中与进程位数匹配的动态库加载，Windows 文件名为 `csm_massdata.x86.dll` 或 `csm_massdata.x64.dll`，Linux 文件名为 `libcsm_massdata.x64.so` 或 `libcsm_massdata.arm64.so`，接口约定见 [c-abi.md](c-abi.md)。状态记录的 `Start`、`Size`、`Total` 为 I32；`Active Read Operation` 与 `Active Write Operation` 对应核心的读写操作记录。
 
 ## 内部 FGV
 

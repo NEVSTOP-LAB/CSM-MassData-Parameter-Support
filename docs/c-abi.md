@@ -1,6 +1,6 @@
 # C 接口约定
 
-头文件是 `core/include/csm_massdata.h`，动态库名是 `csm_massdata`。公开符号使用 C 调用约定，ABI 版本为 2。配置容量和状态容量均使用 I32；状态结构体依次包含 `int32_t start`、`size` 和 `total`，对应 LabVIEW 状态簇。
+头文件是 `core/include/csm_massdata.h`，动态库名是 `csm_massdata`，文件名带架构标记，例如 `csm_massdata.x86.dll`、`csm_massdata.x64.dll`、`libcsm_massdata.x64.so`、`libcsm_massdata.arm64.so`。公开符号使用 C 调用约定，ABI 版本为 2。配置容量和状态容量均使用 I32；状态结构体依次包含 `int32_t start`、`size` 和 `total`，对应 LabVIEW 状态簇。
 
 ## 区域
 

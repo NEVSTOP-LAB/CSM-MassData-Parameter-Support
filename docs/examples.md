@@ -46,9 +46,9 @@ MassData 数据采用 LabVIEW `Flatten To String` 的一维 DBL 数组格式：�
 
 - `csm_feature.h`：导出声明与参数约定。
 - `csm_feature.c`：正弦波生成与验证实现。
-- `win32/`、`win64/`：已编译的功能库和匹配位数的核心库：
-  - `csm_feature.dll`、`csm_feature.lib`
-  - `csm_massdata.dll`、`csm_massdata.lib`
+- `win32/`、`win64/`：已编译的功能库和匹配位数的核心库，文件名带位数标记：
+  - `win32/csm_feature.x86.dll`、`csm_feature.x86.lib`，`win32/csm_massdata.x86.dll`、`csm_massdata.x86.lib`
+  - `win64/csm_feature.x64.dll`、`csm_feature.x64.lib`，`win64/csm_massdata.x64.dll`、`csm_massdata.x64.lib`
 
 测试程序源码位于 [tests/example/native/test_csm_feature.c](../tests/example/native/test_csm_feature.c)，不随示例产物提交。
 
@@ -68,7 +68,7 @@ cmake -S core -B build/core -A x64 -DBUILD_TESTING=ON -DCSM_BUILD_FEATURE_EXAMPL
 cmake --build build/core --config Release --target csm_feature test_csm_feature
 ```
 
-Linux 构建时目标输出为 `libcsm_feature.so`，链接核心库并设置 `$ORIGIN` 的 RPATH。
+Linux 构建时目标输出为 `libcsm_feature.x64.so`（ARM64 为 `libcsm_feature.arm64.so`），链接核心库并设置 `$ORIGIN` 的 RPATH。
 
 ## C# 功能程序集
 
@@ -88,7 +88,7 @@ double[] result = SineFeature.VerifySineMassData(argument, 1000.0);
 - `csharp/win64/net48/`
 - `csharp/win64/net8.0/`
 
-程序集名称包含语言、目标框架和位数，例如 `CsmFeature.CSharp.net48.x86.dll`、`CsmFeature.CSharp.net8.0.x64.dll`。各目录包含匹配位数的 `csm_massdata.dll`。测试程序源码位于 [tests/example/csharp/CsmFeature.Test](../tests/example/csharp/CsmFeature.Test/)，既可直接运行自测，也支持 `generate` 与 `verify` 命令行模式用于跨语言检查，不随示例产物提交。
+程序集名称包含语言、目标框架和位数，例如 `CsmFeature.CSharp.net48.x86.dll`、`CsmFeature.CSharp.net8.0.x64.dll`。各目录包含匹配位数的核心库，`win32/` 中为 `csm_massdata.x86.dll`，`win64/` 中为 `csm_massdata.x64.dll`。测试程序源码位于 [tests/example/csharp/CsmFeature.Test](../tests/example/csharp/CsmFeature.Test/)，既可直接运行自测，也支持 `generate` 与 `verify` 命令行模式用于跨语言检查，不随示例产物提交。
 
 LabVIEW 的 .NET Framework 构造器节点选择与进程位数匹配的 `net48` 程序集，创建 `CsmFeature.LabViewSineFeature` 实例，并通过调用节点选择 `GenerateSineMassData` 或 `VerifySineMassData`。.NET 容器用于界面控件，不用于调用此普通类库。`net48` 目标需要安装 .NET Framework 4.8；旧程序集引用需要重新绑定。
 
@@ -114,7 +114,7 @@ python "example\5. multi-language\python\csm_feature.py" verify "<argument>" <sa
 
 `generate` 输出 MassData 参数；`verify` 输出以空格分隔的 `[amplitude, frequency, phase, offset, residual]`。出错时写入标准错误并返回 1。
 
-参数无效或核心返回非零状态时抛出 `CsmFeatureError`，异常的 `status` 属性保存核心状态码。模块按解释器位数查找同目录的 `python/win64/csm_massdata.dll` 或 `python/win32/csm_massdata.dll`，也可通过 `CSM_MASSDATA_LIBRARY` 指定核心库路径。
+参数无效或核心返回非零状态时抛出 `CsmFeatureError`，异常的 `status` 属性保存核心状态码。模块按解释器位数查找同目录的 `python/win64/csm_massdata.x64.dll` 或 `python/win32/csm_massdata.x86.dll`，也可通过 `CSM_MASSDATA_LIBRARY` 指定核心库路径。
 
 > [!NOTE]
 > `csm-massdata pythonnode example.vi` 需在定义 `CSM_MASSDATA_VERSION==2` 的工程中运行，通过 System Exec 调用上述命令，使用 PATH 中的 `python`，其位数需与 LabVIEW 和 `csm_massdata` 库匹配。
@@ -131,7 +131,7 @@ python "tests\example\python\test_csm_feature.py"
 
 - LabVIEW 进程内加载的 DLL、C# 程序集和 Python 进程默认使用该 LabVIEW 实例的区域。
 - 独立 Python 或 .NET 程序默认按自身进程号隔离；跨进程共享时在所有参与者设置相同的 `CSM_MASSDATA_ARENA`。
-- 所有参与的进程、Python 解释器、.NET 运行时、LabVIEW 和功能库必须使用匹配的位数；每个平台目录中的 `csm_massdata.dll` 与该目录位数一致。
+- 所有参与的进程、Python 解释器、.NET 运行时、LabVIEW 和功能库必须使用匹配的位数；每个平台目录中的核心库文件名带位数标记并与该目录位数一致。
 - 如果所有持有区域的进程都退出，区域数据会被删除；跨进程测试应保持至少一个参与者存活，或使用相同的 LabVIEW 父进程。
 
 参数只保存共享区域内的位置，不包含区域身份。生成函数每次都推进区域写游标，旧参数不检测覆盖或数据区替换；需要保留的波形应由调用方及时读取或复制。
@@ -142,9 +142,9 @@ python "tests\example\python\test_csm_feature.py"
 
 ```powershell
 python tests\core\test_examples.py `
-  --library example\5. multi-language\python\win64\csm_massdata.dll `
-  --native example\5. multi-language\native\win64\csm_feature.dll `
-  --csharp-test tests\example\csharp\CsmFeature.Test\bin\Release\net8.0\CsmFeature.Test.dll
+  --library example\5. multi-language\python\win64\csm_massdata.x64.dll `
+  --native example\5. multi-language\native\win64\csm_feature.x64.dll `
+  --csharp-test tests\example\csharp\CsmFeature.Test\bin\Release\net8.0\CsmFeature.Test.x64.dll
 ```
 
 ## 产物更新

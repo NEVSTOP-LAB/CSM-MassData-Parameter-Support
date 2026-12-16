@@ -1,6 +1,17 @@
 cmake_minimum_required(VERSION 3.16)
 project(csm_massdata C)
 
+if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+  set(CSM_ARCH_TAG x86)
+else()
+  string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" CSM_PROCESSOR_LOWER)
+  if(CSM_PROCESSOR_LOWER MATCHES "^(aarch64|arm64|arm64e)$")
+    set(CSM_ARCH_TAG arm64)
+  else()
+    set(CSM_ARCH_TAG x64)
+  endif()
+endif()
+
 set(CSM_TESTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../tests")
 
 find_package(Threads REQUIRED)
@@ -23,6 +34,7 @@ if(NOT WIN32)
   set_target_properties(csm_massdata PROPERTIES C_VISIBILITY_PRESET hidden)
 endif()
 set_target_properties(csm_massdata PROPERTIES
+  OUTPUT_NAME "csm_massdata.${CSM_ARCH_TAG}"
   VERSION 1.0.0
   SOVERSION 1
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
@@ -59,6 +71,7 @@ if(CSM_BUILD_FEATURE_EXAMPLE)
     target_link_libraries(csm_feature PRIVATE m)
   endif()
   set_target_properties(csm_feature PROPERTIES
+    OUTPUT_NAME "csm_feature.${CSM_ARCH_TAG}"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
     ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")

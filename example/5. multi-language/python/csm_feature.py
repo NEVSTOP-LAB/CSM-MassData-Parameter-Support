@@ -14,6 +14,7 @@ import ctypes
 import math
 import os
 import pathlib
+import platform
 import struct
 import sys
 from typing import List, Optional, Sequence
@@ -46,10 +47,20 @@ class CsmFeatureError(RuntimeError):
         self.status = int(status)
 
 
+def _architecture_tag() -> str:
+    if struct.calcsize("P") * 8 == 32:
+        return "x86"
+    machine = platform.machine().lower()
+    if machine in ("arm64", "aarch64") or machine.startswith("arm64"):
+        return "arm64"
+    return "x64"
+
+
 def _library_names() -> Sequence[str]:
+    tag = _architecture_tag()
     if sys.platform.startswith("win"):
-        return ("csm_massdata.dll",)
-    return ("libcsm_massdata.so", "libcsm_massdata.so.1")
+        return (f"csm_massdata.{tag}.dll",)
+    return (f"libcsm_massdata.{tag}.so", f"libcsm_massdata.{tag}.so.1")
 
 
 def _library_candidates() -> List[pathlib.Path]:
@@ -59,10 +70,10 @@ def _library_candidates() -> List[pathlib.Path]:
     module_dir = pathlib.Path(__file__).resolve().parent
     root = module_dir.parents[2]
     bits = struct.calcsize("P") * 8
-    platform = "win" if sys.platform.startswith("win") else "linux"
+    os_family = "win" if sys.platform.startswith("win") else "linux"
     directories = [
-        module_dir / f"{platform}{bits}",
-        root / "build" / f"{platform}{bits}",
+        module_dir / f"{os_family}{bits}",
+        root / "build" / f"{os_family}{bits}",
         root / "build" / "bin",
         module_dir,
     ]

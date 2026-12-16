@@ -73,16 +73,20 @@ jobs:
             cmake_arch: Win32
             directory: win32
             python_arch: x86
+            arch_tag: x86
           - name: windows-x64
             os: windows-latest
             cmake_arch: x64
             directory: win64
+            arch_tag: x64
           - name: linux-x64
             os: ubuntu-latest
             directory: linux64
+            arch_tag: x64
           - name: linux-arm64
             os: ubuntu-24.04-arm
             directory: linux-arm64
+            arch_tag: arm64
     steps:
       - uses: actions/checkout@v4
 
@@ -122,11 +126,11 @@ jobs:
           mkdir -p package/include "package/${{ matrix.directory }}"
           cp "$RUNNER_TEMP/core-install/include/csm_massdata.h" package/include/
           if [ "$RUNNER_OS" = Windows ]; then
-            cp "$RUNNER_TEMP/core-install/${{ matrix.directory }}/csm_massdata.dll" "package/${{ matrix.directory }}/"
-            cp "$RUNNER_TEMP/core-install/${{ matrix.directory }}/csm_massdata.lib" "package/${{ matrix.directory }}/"
+            cp "$RUNNER_TEMP/core-install/${{ matrix.directory }}/csm_massdata.${{ matrix.arch_tag }}.dll" "package/${{ matrix.directory }}/"
+            cp "$RUNNER_TEMP/core-install/${{ matrix.directory }}/csm_massdata.${{ matrix.arch_tag }}.lib" "package/${{ matrix.directory }}/"
           else
-            cp -L "$RUNNER_TEMP/core-install/linux64/libcsm_massdata.so" "package/${{ matrix.directory }}/libcsm_massdata.so"
-            cp -L "$RUNNER_TEMP/core-install/linux64/libcsm_massdata.so.1" "package/${{ matrix.directory }}/libcsm_massdata.so.1"
+            cp -L "$RUNNER_TEMP/core-install/linux64/libcsm_massdata.${{ matrix.arch_tag }}.so" "package/${{ matrix.directory }}/libcsm_massdata.${{ matrix.arch_tag }}.so"
+            cp -L "$RUNNER_TEMP/core-install/linux64/libcsm_massdata.${{ matrix.arch_tag }}.so.1" "package/${{ matrix.directory }}/libcsm_massdata.${{ matrix.arch_tag }}.so.1"
           fi
           tar -cf "${{ matrix.name }}.tar" -C package .
 
@@ -137,15 +141,16 @@ jobs:
           $arch = "${{ matrix.cmake_arch }}"
           $dir = "${{ matrix.directory }}"
           $platform = if ($arch -eq 'Win32') { 'x86' } else { 'x64' }
+          $tag = "${{ matrix.arch_tag }}"
           $nativeOut = "example/5. multi-language/native/$dir"
           $pythonOut = "example/5. multi-language/python/$dir"
           New-Item -ItemType Directory -Force -Path $nativeOut, $pythonOut | Out-Null
 
-          $runtime = (Get-ChildItem build/core -Recurse -Filter csm_massdata.dll | Select-Object -First 1).FullName
-          $feature = (Get-ChildItem build/core -Recurse -Filter csm_feature.dll | Select-Object -First 1).FullName
+          $runtime = (Get-ChildItem build/core -Recurse -Filter "csm_massdata.$tag.dll" | Select-Object -First 1).FullName
+          $feature = (Get-ChildItem build/core -Recurse -Filter "csm_feature.$tag.dll" | Select-Object -First 1).FullName
           $featureTest = (Get-ChildItem build/core -Recurse -Filter test_csm_feature.exe | Select-Object -First 1).FullName
-          $coreLib = (Get-ChildItem build/core -Recurse -Filter csm_massdata.lib | Select-Object -First 1).FullName
-          $featureLib = (Get-ChildItem build/core -Recurse -Filter csm_feature.lib | Select-Object -First 1).FullName
+          $coreLib = (Get-ChildItem build/core -Recurse -Filter "csm_massdata.$tag.lib" | Select-Object -First 1).FullName
+          $featureLib = (Get-ChildItem build/core -Recurse -Filter "csm_feature.$tag.lib" | Select-Object -First 1).FullName
           Remove-Item -ErrorAction SilentlyContinue -Path (Join-Path $nativeOut 'test_csm_feature.exe')
           Copy-Item -Force -Path $runtime, $feature, $coreLib, $featureLib -Destination $nativeOut
           Copy-Item -Force -Path $runtime -Destination $pythonOut
@@ -157,7 +162,7 @@ jobs:
             $stage = "example/5. multi-language/csharp/$dir/$tfm"
             New-Item -ItemType Directory -Force -Path $stage | Out-Null
             foreach ($pattern in @('CsmFeature.dll', 'CsmFeature.LabView*.dll', 'CsmFeature.CSharp*.dll',
-                'CsmFeature.CSharp*.deps.json', 'CsmFeature.Test.*')) {
+                'CsmFeature.CSharp*.deps.json', 'CsmFeature.Test.*', 'csm_massdata.*.dll')) {
               Remove-Item -ErrorAction SilentlyContinue -Path (Join-Path $stage $pattern)
             }
             dotnet build "example/5. multi-language/csharp/CsmFeature/CsmFeature.csproj" -c Release -f $tfm "-p:PlatformTarget=$platform" -o "$stage" -t:Rebuild --nologo
@@ -171,10 +176,10 @@ jobs:
             Copy-Item -Force -Path $runtime -Destination $bin
             Remove-Item -ErrorAction SilentlyContinue -Path (Join-Path $bin '*.pdb')
             if ($tfm -eq 'net48') {
-              & "$bin/CsmFeature.Test.exe"
+              & "$bin/CsmFeature.Test.$platform.exe"
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             } elseif ($platform -eq 'x64') {
-              & dotnet "$bin/CsmFeature.Test.dll"
+              & dotnet "$bin/CsmFeature.Test.$platform.dll"
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             }
           }
@@ -185,11 +190,12 @@ jobs:
         run: |
           $dir = '${{ matrix.directory }}'
           $arch = '${{ matrix.cmake_arch }}'
+          $tag = '${{ matrix.arch_tag }}'
           $platform = if ($arch -eq 'Win32') { 'x86' } else { 'x64' }
-          $csharpTest = Join-Path $env:RUNNER_TEMP "csm-csharp-$platform-net48/CsmFeature.Test.exe"
+          $csharpTest = Join-Path $env:RUNNER_TEMP "csm-csharp-$platform-net48/CsmFeature.Test.$platform.exe"
           python tests/core/test_examples.py `
-            --library "example/5. multi-language/native/$dir/csm_massdata.dll" `
-            --native "example/5. multi-language/native/$dir/csm_feature.dll" `
+            --library "example/5. multi-language/native/$dir/csm_massdata.$tag.dll" `
+            --native "example/5. multi-language/native/$dir/csm_feature.$tag.dll" `
             --csharp-test "$csharpTest"
 
       - name: Package example artifacts (Windows)

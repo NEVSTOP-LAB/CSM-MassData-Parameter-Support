@@ -6,6 +6,9 @@
     <TargetFrameworks Condition="'$(OS)' != 'Windows_NT'">net8.0</TargetFrameworks>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
+    <PlatformTarget Condition="'$(OS)' == 'Windows_NT' and '$(PlatformTarget)' == ''">x64</PlatformTarget>
+    <AssemblyName>CsmFeature.Test</AssemblyName>
+    <AssemblyName Condition="'$(PlatformTarget)' == 'x86' or '$(PlatformTarget)' == 'x64'">CsmFeature.Test.$(PlatformTarget)</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>

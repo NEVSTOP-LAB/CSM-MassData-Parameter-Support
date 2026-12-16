@@ -46,7 +46,13 @@ public static class SineFeature
     public const int MinSamples = 4;
     public const int ResultCount = 5;
 
+#if NET8_0_OR_GREATER
     private const string LibraryName = "csm_massdata";
+#elif CSM_MASSDATA_X86
+    private const string LibraryName = "csm_massdata.x86.dll";
+#else
+    private const string LibraryName = "csm_massdata.x64.dll";
+#endif
     private const int AbiVersion = 2;
     private const int MaxArgumentLength = 256;
     private const int MaxDataTypeLength = 128;
@@ -91,7 +97,7 @@ public static class SineFeature
         string directory = Path.GetDirectoryName(typeof(SineFeature).Assembly.Location);
         if (!string.IsNullOrEmpty(directory))
         {
-            string candidate = Path.Combine(directory, "csm_massdata.dll");
+            string candidate = Path.Combine(directory, NativeLibraryNames()[0]);
             if (File.Exists(candidate) && LoadLibraryW(candidate) == IntPtr.Zero)
             {
                 throw new DllNotFoundException($"核心库无法加载：{candidate}");
@@ -144,9 +150,12 @@ public static class SineFeature
 
     private static string[] NativeLibraryNames()
     {
+        string tag = Environment.Is64BitProcess
+            ? (RuntimeInformation.ProcessArchitecture.ToString() == "Arm64" ? "arm64" : "x64")
+            : "x86";
         return RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-            ? new[] { "csm_massdata.dll" }
-            : new[] { "libcsm_massdata.so", "libcsm_massdata.so.1" };
+            ? new[] { $"csm_massdata.{tag}.dll" }
+            : new[] { $"libcsm_massdata.{tag}.so", $"libcsm_massdata.{tag}.so.1" };
     }
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]

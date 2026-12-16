@@ -122,9 +122,12 @@ public static class CsmMassData
                 $"CSM_MASSDATA_LIBRARY 指向的核心库无法加载：{configured}");
         }
 
+        string tag = Environment.Is64BitProcess
+            ? (RuntimeInformation.ProcessArchitecture.ToString() == "Arm64" ? "arm64" : "x64")
+            : "x86";
         string[] names = OperatingSystem.IsWindows()
-            ? new[] { "csm_massdata.dll" }
-            : new[] { "libcsm_massdata.so", "libcsm_massdata.so.1" };
+            ? new[] { $"csm_massdata.{tag}.dll" }
+            : new[] { $"libcsm_massdata.{tag}.so", $"libcsm_massdata.{tag}.so.1" };
         string? assemblyDirectory = Path.GetDirectoryName(assembly.Location);
         foreach (string? directory in new[] { AppContext.BaseDirectory, assemblyDirectory })
         {

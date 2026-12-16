@@ -37,7 +37,7 @@ jobs:
       # https://github.com/marketplace/actions/github-environment-variables-action
       - uses: FranzDiebold/github-env-vars-action@v2
 
-      # 上一轮运行遗留的 LabVIEW 进程仍加载着工作区内的 csm_massdata.dll，
+      # 上一轮运行遗留的 LabVIEW 进程仍加载着工作区内的 csm_massdata 动态库，
       # 会在 checkout 更新工作区时报 unable to unlink ... Invalid argument。
       # 先结束该进程并等待文件锁释放；lvCICD 在需要时会自行启动 LabVIEW。
       - name: Cleanup leftover LabVIEW process
@@ -45,8 +45,8 @@ jobs:
         run: |
           $lvExe = 'C:\Program Files (x86)\National Instruments\LabVIEW 2017\LabVIEW.exe'
           $lockedDlls = @(
-            (Join-Path $env:GITHUB_WORKSPACE 'addons\MassData-Parameter\lib\win32\csm_massdata.dll'),
-            (Join-Path $env:GITHUB_WORKSPACE 'example\5. multi-language\csharp\win32\net48\csm_massdata.dll')
+            (Join-Path $env:GITHUB_WORKSPACE 'addons\MassData-Parameter\lib\win32\csm_massdata.x86.dll'),
+            (Join-Path $env:GITHUB_WORKSPACE 'example\5. multi-language\csharp\win32\net48\csm_massdata.x86.dll')
           )
           Get-Process -Name LabVIEW -ErrorAction SilentlyContinue | ForEach-Object {
             $path = $_.Path

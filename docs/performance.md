@@ -99,10 +99,10 @@
 ./build/win64/bench_core.exe
 
 # Python 测试包装
-python tests/core/bench_python.py --library build/win64/csm_massdata.dll
+python tests/core/bench_python.py --library build/win64/csm_massdata.x64.dll
 
 # C# 检查程序
-dotnet tests/core/csharp/bin/Debug/net8.0/CsmMassDataCheck.dll bench
+dotnet tests/core/csharp/bin/Debug/net8.0/CsmMassDataCheck.x64.dll bench
 
 # 跨进程并发争用与尾延迟（Linux 构建产物在 build/core/bin）
 python tests/core/bench_contention.py --worker build/core/bin/bench_contention_worker \
