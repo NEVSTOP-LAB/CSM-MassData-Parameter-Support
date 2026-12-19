@@ -54,7 +54,31 @@ Windows runner 还会在临时目录构建并运行各语言测试程序，不�
 - Linux x64：`linux64/`。
 - Linux ARM64：`linux-arm64/`。
 
-Linux 动态库由 Ubuntu runner 构建，目标系统需要兼容 runner 的 glibc 版本。
+Linux 共享库在 manylinux2014 容器中构建和测试，最低 glibc 基线为 2.17：
+
+- x64：`quay.io/pypa/manylinux2014_x86_64`（CentOS 7，GCC 10）。
+- ARM64：`quay.io/pypa/manylinux2014_aarch64`（CentOS 7，GCC 10）。
+
+产物仅引用 `GLIBC_2.17` 及以下符号版本，可在 glibc 2.17 及以上的发行版加载（RHEL 7+、Debian 8+、Ubuntu 13.10+、AlibabaCloud 3 等）。
+
+用 Docker 复现 Linux 共享库的构建、测试与打包：
+
+```bash
+docker run --rm -v "$PWD:/workspace" -w /workspace \
+  -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+  -e CSM_LIB_DIR=linux64 -e CSM_ARCH_TAG=x64 \
+  quay.io/pypa/manylinux2014_x86_64 bash scripts/build_linux_manylinux.sh
+```
+
+ARM64 使用 `quay.io/pypa/manylinux2014_aarch64`、`CSM_LIB_DIR=linux-arm64`、`CSM_ARCH_TAG=arm64`。
+
+检查 Linux 共享库引用的 `GLIBC_*` 符号版本上限，超过基线时返回非零退出码：
+
+```bash
+bash scripts/check_linux_glibc.sh 2.17 \
+  addons/MassData-Parameter/lib/linux64/libcsm_massdata.x64.so \
+  addons/MassData-Parameter/lib/linux-arm64/libcsm_massdata.arm64.so
+```
 
 ## 手动交叉编译
 
@@ -174,6 +198,7 @@ dotnet test tests\core\csharp\mstest\CsmMassData.Tests.sln -c Release
 - C、Python、C# 基准，结果作为 workflow artifact 上传。
 - Linux runner 上的跨进程并发争用与尾延迟基准，结果作为 workflow artifact 上传。
 - Linux ThreadSanitizer 构建和原生并发测试。
+- Linux 共享库 glibc 基线检查：统计已提交 `linux64`/`linux-arm64` 共享库的 `GLIBC_*` 符号版本上限，超过 2.17 时失败。
 - POSIX 目录权限与符号链接拒绝测试。
 - Linux ARM64 job 覆盖 ARM64 Linux 用户态构建、原生/跨进程测试、Python/.NET 检查与示例检查。
 
