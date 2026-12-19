@@ -7,12 +7,20 @@ on:
     paths:
       - 'core/**'
       - 'tests/**'
+      - 'scripts/**'
+      - 'addons/MassData-Parameter/lib/linux64/**'
+      - 'addons/MassData-Parameter/lib/linux-arm64/**'
+      - 'addons/MassData-Parameter/lib/nilinuxrt64/**'
       - 'example/5. multi-language/**'
       - '.github/workflows/core-ci.yml'
   pull_request:
     paths:
       - 'core/**'
       - 'tests/**'
+      - 'scripts/**'
+      - 'addons/MassData-Parameter/lib/linux64/**'
+      - 'addons/MassData-Parameter/lib/linux-arm64/**'
+      - 'addons/MassData-Parameter/lib/nilinuxrt64/**'
       - 'example/5. multi-language/**'
       - '.github/workflows/core-ci.yml'
   workflow_dispatch:
@@ -111,6 +119,18 @@ jobs:
           }
           "CSM_CSHARP_TEST=$csharpTest" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+      - name: Check Windows runtime dependencies
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $libraries = Get-ChildItem build/core -Recurse -File |
+            Where-Object { $_.Name -match '^(csm_massdata|csm_feature)\..*\.dll$' } |
+            Select-Object -ExpandProperty FullName
+          foreach ($library in $libraries) {
+            python scripts/check_windows_runtime_deps.py $library
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
       - name: Python binding tests
         run: python tests/core/python/test_csm_massdata.py
 
@@ -175,6 +195,19 @@ jobs:
 
       - name: Test multiple library copies
         run: ctest --test-dir build/core-x86 -R '^multiple_libraries_native$' --output-on-failure
+
+  linux-glibc-compat:
+    name: Linux library glibc baseline
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check published Linux libraries
+        run: |
+          bash scripts/check_linux_glibc.sh 2.17 \
+            addons/MassData-Parameter/lib/linux64/libcsm_massdata.x64.so \
+            addons/MassData-Parameter/lib/linux-arm64/libcsm_massdata.arm64.so \
+            addons/MassData-Parameter/lib/nilinuxrt64/libcsm_massdata.x64.so
 
   thread-sanitizer:
     name: Linux ThreadSanitizer

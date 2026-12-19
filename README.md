@@ -60,6 +60,29 @@ The public VIs in this add-on use a Conditional Disable Structure to select the 
 > [!NOTE]
 > Without the `CSM_MASSDATA_VERSION==2` symbol, the public VIs use the legacy FGV implementation in the `Default` branch.
 
+## Shared Core v2 Compatibility
+
+Shared core v2 (`CSM_MASSDATA_VERSION==2`, C ABI version 2) keeps the public VI names and connector panes; the configuration VI adds a `Reset` input (default `false`). The legacy FGV branch and the v2 shared core use the same parameter format but separate storage; parameters written by one branch are not valid in the other.
+
+Prebuilt shared core libraries and minimum platform requirements:
+
+| Platform | Library | Requirement |
+| --- | --- | --- |
+| Windows x86 | `win32/csm_massdata.x86.dll` | Windows Vista+ API level (PE subsystem 6.00); imports only `KERNEL32.dll`, no VC++ runtime required |
+| Windows x64 | `win64/csm_massdata.x64.dll` | Same as Windows x86 |
+| Linux x64 | `linux64/libcsm_massdata.x64.so` | glibc 2.17+, generic x86-64 |
+| Linux ARM64 | `linux-arm64/libcsm_massdata.arm64.so` | glibc 2.17+, ARMv8-A |
+| NI Linux RT x64 | `nilinuxrt64/libcsm_massdata.x64.so` | glibc 2.17+ |
+
+- Linux libraries are built in manylinux2014 containers (CentOS 7, GCC 10) and require no symbol version newer than `GLIBC_2.17`, covering RHEL 7+, Debian 8+, Ubuntu 13.10+, AlibabaCloud 3, and similar distributions. AArch64 glibc starts at 2.17, so x64 uses the same baseline.
+- Windows libraries link the C runtime statically and load without the VC++ Redistributable; `dumpbin /dependents` shows only `KERNEL32.dll`.
+- All processes sharing an arena must use ABI version 2 libraries. 32-bit and 64-bit processes can share one arena, and multiple library copies can be loaded in one process. An arena created by an incompatible ABI version returns `ERR_ABI_MISMATCH`.
+- Parameters contain only `Start`, `Size`, and optional `DataType`, without arena identity or bitness, so they cannot be reused across arenas or machines. The legacy FGV branch and the v2 shared core do not share storage; a parameter must be read by the implementation that wrote it.
+- No prebuilt libraries are provided for macOS, musl-based Linux (Alpine), or other architectures.
+
+> [!NOTE]
+> NI Linux RT has no device runtime verification yet; see [#50](https://github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/issues/50).
+
 ## Usage
 
 1. Use encoding VIs to convert large data into MassData arguments
