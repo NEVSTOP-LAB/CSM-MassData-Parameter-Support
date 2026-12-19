@@ -220,6 +220,7 @@ ctest --test-dir build/core -L native --output-on-failure
 本地 Windows 10 已验证：
 
 - x86/x64 核心行为测试。
+- x86/x64 静态 CRT 构建的 `csm_massdata` 与 `csm_feature` 通过依赖检查：仅导入 `KERNEL32.dll` 及核心库，PE 子系统版本 6.00。
 - x86/x64 `test_csm_feature.exe` 与 `test_native_cpp.exe` 通过，覆盖正弦波生成、MassData 写入、参数验证和残差检查。
 - Python 核心测试 20 项通过；`test_csm_feature.py` 通过。
 - C# `CsmFeature.Test` 的 `net48`/`net8.0` 与 x86/x64 组合均通过。
