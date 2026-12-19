@@ -38,7 +38,7 @@ The reference string contains three fields — `flag`, `start position`, and `si
 
 - MassData uses a circular buffer internally
 - When the buffer is full, new data overwrites old data from the beginning
-- Overwritten data cannot be recovered; decoding will fail
+- Overwritten data cannot be recovered; an old reference reads the current contents without detecting overwrite
 - All CSM modules in the same application share the same MassData buffer
 
 ## Best Practices
@@ -52,6 +52,36 @@ The reference string contains three fields — `flag`, `start position`, and `si
 ## Installation
 
 Install via VIPM (VI Package Manager). After installation, find it in the CSM add-ons palette.
+
+## LabVIEW Shared Core
+
+The public VIs in this add-on use a Conditional Disable Structure to select the shared-core implementation. The `CSM_MASSDATA_VERSION==2` branch calls the shared core library, while the `Default` branch keeps the legacy FGV implementation. This repository's project defines `CSM_MASSDATA_VERSION,2` in `CCSymbols`. When using these VIs in another LabVIEW project, define the same symbol in that project's Conditional Disable Settings to select the shared-core implementation. See [docs/labview.md](docs/labview.md) for details.
+
+> [!NOTE]
+> Without the `CSM_MASSDATA_VERSION==2` symbol, the public VIs use the legacy FGV implementation in the `Default` branch.
+
+## Shared Core v2 Compatibility
+
+Shared core v2 (`CSM_MASSDATA_VERSION==2`, C ABI version 2) keeps the public VI names and connector panes; the configuration VI adds a `Reset` input (default `false`). The legacy FGV branch and the v2 shared core use the same parameter format but separate storage; parameters written by one branch are not valid in the other.
+
+Prebuilt shared core libraries and minimum platform requirements:
+
+| Platform | Library | Requirement |
+| --- | --- | --- |
+| Windows x86 | `win32/csm_massdata.x86.dll` | Windows Vista+ API level (PE subsystem 6.00); imports only `KERNEL32.dll`, no VC++ runtime required |
+| Windows x64 | `win64/csm_massdata.x64.dll` | Same as Windows x86 |
+| Linux x64 | `linux64/libcsm_massdata.x64.so` | glibc 2.17+, generic x86-64 |
+| Linux ARM64 | `linux-arm64/libcsm_massdata.arm64.so` | glibc 2.17+, ARMv8-A |
+| NI Linux RT x64 | `nilinuxrt64/libcsm_massdata.x64.so` | glibc 2.17+ |
+
+- Linux libraries are built in manylinux2014 containers (CentOS 7, GCC 10) and require no symbol version newer than `GLIBC_2.17`, covering RHEL 7+, Debian 8+, Ubuntu 13.10+, AlibabaCloud 3, and similar distributions. AArch64 glibc starts at 2.17, so x64 uses the same baseline.
+- Windows libraries link the C runtime statically and load without the VC++ Redistributable; `dumpbin /dependents` shows only `KERNEL32.dll`.
+- All processes sharing an arena must use ABI version 2 libraries. 32-bit and 64-bit processes can share one arena, and multiple library copies can be loaded in one process. An arena created by an incompatible ABI version returns `ERR_ABI_MISMATCH`.
+- Parameters contain only `Start`, `Size`, and optional `DataType`, without arena identity or bitness, so they cannot be reused across arenas or machines. The legacy FGV branch and the v2 shared core do not share storage; a parameter must be read by the implementation that wrote it.
+- No prebuilt libraries are provided for macOS, musl-based Linux (Alpine), or other architectures.
+
+> [!NOTE]
+> NI Linux RT has no device runtime verification yet; see [#50](https://github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/issues/50).
 
 ## Usage
 
@@ -67,10 +97,13 @@ See the example folder for demonstrations of:
 2. Displaying MassData cache status on the front panel
 3. Using MassData in non-CSM frameworks
 4. Using MassData with CSM
+5. Sharing MassData with C/C++, C# and Python ([guide](docs/examples.md))
 
 ## Development Environment
 
 LabVIEW 2017 or later
+
+Shared-core design, interfaces, build and verification status are documented under [docs](docs/README.md).
 
 ## License
 

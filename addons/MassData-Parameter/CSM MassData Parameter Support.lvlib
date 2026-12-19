@@ -10,6 +10,8 @@
 		<Item Name="FGV-MassData.vi" Type="VI" URL="../_support/FGV-MassData.vi"/>
 		<Item Name="FGV-MassData(lvlibp).vi" Type="VI" URL="../_support/FGV-MassData(lvlibp).vi"/>
 		<Item Name="Operation-FGV-MassData.ctl" Type="VI" URL="../_support/Operation-FGV-MassData.ctl"/>
+		<Item Name="CSM - RetVal to Error.vi" Type="VI" URL="../_support/CSM - RetVal to Error.vi"/>
+		<Item Name="csm_massdata_libpath.vi" Type="VI" URL="../csm_massdata_libpath.vi"/>
 	</Item>
 	<Item Name="CSM - Config MassData Parameter Cache Size.vi" Type="VI" URL="../CSM - Config MassData Parameter Cache Size.vi"/>
 	<Item Name="CSM - Convert Argument to MassData.vim" Type="VI" URL="../CSM - Convert Argument to MassData.vim"/>

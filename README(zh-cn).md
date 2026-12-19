@@ -38,7 +38,7 @@ MassData Support 基于以下简单而有效的原理：
 
 - MassData 内部使用循环缓冲区
 - 缓冲区满后，新数据从头部开始覆盖旧数据
-- 被覆盖的数据无法恢复，解码将失败
+- 被覆盖的数据无法恢复，旧参数读取当前位置的数据，不检测覆盖
 - 同一应用内的所有 CSM 模块共享同一 MassData 缓冲区
 
 ## 最佳实践
@@ -52,6 +52,36 @@ MassData Support 基于以下简单而有效的原理：
 ## 安装
 
 通过 VIPM（VI Package Manager）安装。安装后，可在 CSM 插件选板中找到。
+
+## LabVIEW 共享核心实现
+
+插件中的公开 VI 通过条件禁用结构选择共享核心实现：`CSM_MASSDATA_VERSION==2` 分支调用共享核心库，`Default` 分支保留旧 FGV 实现。本仓库工程在 `CCSymbols` 中定义 `CSM_MASSDATA_VERSION,2`。在其他 LabVIEW 工程中使用这些公开 VI 时，需要在该工程的条件禁用设置中定义同名符号，才能选中共享核心实现。详细说明见 [docs/labview.md](docs/labview.md)。
+
+> [!NOTE]
+> 未定义 `CSM_MASSDATA_VERSION==2` 时，公开 VI 使用 `Default` 分支中的旧 FGV 实现。
+
+## 共享核心 v2 兼容性
+
+共享核心 v2（`CSM_MASSDATA_VERSION==2`，C ABI 版本 2）保持公开 VI 名称与连接器不变，配置 VI 新增 `Reset` 输入（默认 `false`）。旧 FGV 分支与 v2 共享核心使用相同参数格式但存储各自独立，参数须由写入方所在实现读取。
+
+预编译共享核心库与最低环境要求：
+
+| 平台 | 库文件 | 环境要求 |
+| --- | --- | --- |
+| Windows x86 | `win32/csm_massdata.x86.dll` | Windows Vista 及以上 API 级别（PE 子系统 6.00）；仅导入 `KERNEL32.dll`，不依赖 VC++ 运行库 |
+| Windows x64 | `win64/csm_massdata.x64.dll` | 同 Windows x86 |
+| Linux x64 | `linux64/libcsm_massdata.x64.so` | glibc 2.17 及以上，通用 x86-64 |
+| Linux ARM64 | `linux-arm64/libcsm_massdata.arm64.so` | glibc 2.17 及以上，ARMv8-A |
+| NI Linux RT x64 | `nilinuxrt64/libcsm_massdata.x64.so` | glibc 2.17 及以上 |
+
+- Linux 库在 manylinux2014 容器（CentOS 7、GCC 10）中构建，不依赖高于 `GLIBC_2.17` 的符号版本，覆盖 RHEL 7+、Debian 8+、Ubuntu 13.10+、AlibabaCloud 3 等发行版；AArch64 glibc 起始版本即 2.17，x64 与之一致。
+- Windows 库静态链接 C 运行时，不要求目标机器安装 VC++ 可再发行组件，`dumpbin /dependents` 只显示 `KERNEL32.dll`。
+- 同一区域的所有进程必须使用 ABI 版本 2 的核心库；32 位与 64 位进程可共享同一区域，同一进程可加载多个路径副本；区域中的 ABI 版本不兼容时返回 `ERR_ABI_MISMATCH`。
+- 参数只包含 `Start`、`Size` 及可选 `DataType`，不包含区域身份和位数，不能跨区域或跨机器复用；旧 FGV 分支与 v2 共享核心不共享存储，参数须由写入方所在实现读取。
+- 未提供 macOS、musl Linux（Alpine）及其他架构的预编译库。
+
+> [!NOTE]
+> NI Linux RT 尚无设备运行验证，见 [#50](https://github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/issues/50)。
 
 ## 使用方法
 
@@ -67,10 +97,13 @@ MassData Support 基于以下简单而有效的原理：
 2. 在前面板显示 MassData 缓存状态
 3. 在非 CSM 框架中使用 MassData
 4. 在 CSM 框架中使用 MassData
+5. 与 C/C++、C#、Python 共享 MassData（[说明](docs/examples.md)）
 
 ## 开发环境
 
 LabVIEW 2017 或更高版本
+
+共享核心的设计、接口、构建和验证状态见 [docs](docs/README.md)。
 
 ## 许可证
 

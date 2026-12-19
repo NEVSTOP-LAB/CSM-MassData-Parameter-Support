@@ -1,23 +1,10 @@
 *.aliases
 *.lvlps
 *.vip
+*.lvcsm
+*.UserState/
 
-# C / Visual Studio build artefacts (under c/)
-**/Debug/**
-**/Release/**
-**/x64/*
-**/x86/*
-**/.vs/*
-*.user
-*.suo
-*.obj
-*.exe
-*.pdb
-*.ilk
-*.idb
-*.tlog
-
-# C# / .NET / Visual Studio build artefacts (under csharp/)
+# Visual Studio and .NET build artefacts
 **/bin/**
 **/obj/**
 **/Debug/**
@@ -27,9 +14,24 @@
 **/.vs/**
 *.user
 *.suo
+*.obj
+*.exe
+*.pdb
+*.ilk
+*.idb
+*.tlog
 
-# Python build artefacts (under python/)
+# Python build artefacts
 **/__pycache__/**
 *.pyc
 *.pyo
 **/.pytest_cache/**
+
+# Native shared-core build outputs
+build/
+.zig-cache/
+.tmp/
+
+# Test executables and related files
+CsmFeature.Test.*
+test_csm_feature.exe

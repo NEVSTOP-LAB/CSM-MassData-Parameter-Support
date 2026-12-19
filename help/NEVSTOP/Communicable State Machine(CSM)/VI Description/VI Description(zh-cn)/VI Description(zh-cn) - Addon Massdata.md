@@ -19,6 +19,11 @@
 > - `Size`: 数据的大小(字节数)
 > - `DataType(optional)`: 数据的类型，由CSM Data Type String VI定义
 
+> [!NOTE]
+> <b>条件禁用符号</b>
+>
+> 插件公开 VI 通过条件禁用结构选择共享核心实现：`CSM_MASSDATA_VERSION==2` 分支调用共享核心库，`Default` 分支保留旧 FGV 实现。本仓库工程在 `CCSymbols` 中定义 `CSM_MASSDATA_VERSION,2`。在其他 LabVIEW 工程中使用这些 VI 时，需要在该工程的条件禁用设置中定义同名符号，否则公开 VI 使用旧 FGV 实现。详细说明见 `docs/labview.md`。
+
 ### CSM - Config MassData Parameter Cache Size.vi
 配置Massdata后台缓存大小，默认值为50 MB。
 
@@ -33,6 +38,7 @@
 
 -- <b>输入控件(Controls)</b> --
 - <b>Size (50M)</b>: 缓存大小，单位为字节(Byte)。
+- <b>Reset</b>: 为 true 时重建数据区，并将读写位置和状态重置为 0。默认值为 false。
 
 ### CSM - Convert Argument to MassData.vim
 将Massdata参数转换为原始数据。

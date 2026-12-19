@@ -1,0 +1,231 @@
+name: Core CI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'core/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'addons/MassData-Parameter/lib/linux64/**'
+      - 'addons/MassData-Parameter/lib/linux-arm64/**'
+      - 'addons/MassData-Parameter/lib/nilinuxrt64/**'
+      - 'example/5. multi-language/**'
+      - '.github/workflows/core-ci.yml'
+  pull_request:
+    paths:
+      - 'core/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'addons/MassData-Parameter/lib/linux64/**'
+      - 'addons/MassData-Parameter/lib/linux-arm64/**'
+      - 'addons/MassData-Parameter/lib/nilinuxrt64/**'
+      - 'example/5. multi-language/**'
+      - '.github/workflows/core-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: linux-x64
+          - os: ubuntu-24.04-arm
+            name: linux-arm64
+          - os: windows-latest
+            name: windows-x64
+            cmake_arch: x64
+          - os: windows-latest
+            name: windows-x86
+            cmake_arch: Win32
+            python_arch: x86
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: ${{ matrix.python_arch || '' }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Configure core (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S core -B build/core -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON -DCSM_BUILD_FEATURE_EXAMPLE=ON
+
+      - name: Configure core (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          $python = (Get-Command python).Source
+          cmake -S core -B build/core -A ${{ matrix.cmake_arch }} -DBUILD_TESTING=ON -DCSM_BUILD_FEATURE_EXAMPLE=ON "-DPython3_EXECUTABLE=$python"
+
+      - name: Build core
+        run: cmake --build build/core --config Release --parallel
+
+      - name: Native C/C++ tests (Linux)
+        if: runner.os == 'Linux'
+        run: ctest --test-dir build/core -L native --output-on-failure
+
+      - name: Native C/C++ tests (Windows)
+        if: runner.os == 'Windows'
+        run: ctest --test-dir build/core -C Release -L native --output-on-failure
+
+      - name: Cross-process and recovery tests (Linux)
+        if: runner.os == 'Linux'
+        run: ctest --test-dir build/core -L integration --output-on-failure
+
+      - name: Cross-process and recovery tests (Windows)
+        if: runner.os == 'Windows'
+        run: ctest --test-dir build/core -C Release -L integration --output-on-failure
+
+      - name: Locate build outputs (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          CORE="$GITHUB_WORKSPACE/build/core"
+          echo "CSM_MASSDATA_LIBRARY=$(find -L "$CORE" -name 'libcsm_massdata.*.so' -type f | head -n 1)" >> "$GITHUB_ENV"
+          echo "CSM_FEATURE_LIBRARY=$(find -L "$CORE" -name 'libcsm_feature.*.so' -type f | head -n 1)" >> "$GITHUB_ENV"
+          echo "CSM_BENCH_CORE=$(find "$CORE" -name bench_core -type f | head -n 1)" >> "$GITHUB_ENV"
+          echo "CSM_BENCH_CONTENTION=$(find "$CORE" -name bench_contention_worker -type f | head -n 1)" >> "$GITHUB_ENV"
+          echo "CSM_CSHARP_TEST=$GITHUB_WORKSPACE/tests/example/csharp/CsmFeature.Test/bin/Release/net8.0/CsmFeature.Test.dll" >> "$GITHUB_ENV"
+
+      - name: Locate build outputs (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $library = (Get-ChildItem build/core -Recurse -Filter 'csm_massdata.*.dll' | Select-Object -First 1).FullName
+          $feature = (Get-ChildItem build/core -Recurse -Filter 'csm_feature.*.dll' | Select-Object -First 1).FullName
+          $bench = (Get-ChildItem build/core -Recurse -Filter bench_core.exe | Select-Object -First 1).FullName
+          "CSM_MASSDATA_LIBRARY=$library" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CSM_FEATURE_LIBRARY=$feature" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CSM_BENCH_CORE=$bench" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $csharpTest = if ('${{ matrix.name }}' -eq 'windows-x86') {
+            'tests/example/csharp/CsmFeature.Test/bin/Release/net48/CsmFeature.Test.x86.exe'
+          } else {
+            'tests/example/csharp/CsmFeature.Test/bin/Release/net8.0/CsmFeature.Test.x64.dll'
+          }
+          "CSM_CSHARP_TEST=$csharpTest" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Check Windows runtime dependencies
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $libraries = Get-ChildItem build/core -Recurse -File |
+            Where-Object { $_.Name -match '^(csm_massdata|csm_feature)\..*\.dll$' } |
+            Select-Object -ExpandProperty FullName
+          foreach ($library in $libraries) {
+            python scripts/check_windows_runtime_deps.py $library
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Python binding tests
+        run: python tests/core/python/test_csm_massdata.py
+
+      - name: .NET build
+        if: matrix.name != 'windows-x86'
+        run: |
+          dotnet build "tests/example/csharp/CsmFeature.Test/CsmFeature.Test.csproj" -c Release -f net8.0 --nologo
+          dotnet build tests/core/csharp/CsmMassDataCheck.csproj -c Release --nologo
+
+      - name: .NET x86 example build
+        if: matrix.name == 'windows-x86'
+        run: dotnet build "tests/example/csharp/CsmFeature.Test/CsmFeature.Test.csproj" -c Release -f net48 -p:PlatformTarget=x86 -t:Rebuild --nologo
+
+      - name: .NET tests
+        if: matrix.name != 'windows-x86'
+        run: dotnet test tests/core/csharp/mstest/CsmMassData.Tests.sln -c Release --nologo
+
+      - name: Example cross-language checks
+        run: python tests/core/test_examples.py
+
+      - name: Benchmarks
+        if: matrix.name != 'windows-x86'
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            check="tests/core/csharp/bin/Release/net8.0/CsmMassDataCheck.x64.dll"
+          else
+            check="tests/core/csharp/bin/Release/net8.0/CsmMassDataCheck.dll"
+          fi
+          python tests/core/run_benchmarks.py --csharp-check "$check" --output-dir benchmark-results
+
+      - name: Cross-process contention benchmark (Linux)
+        if: runner.os == 'Linux'
+        run: python tests/core/bench_contention.py --worker "$CSM_BENCH_CONTENTION" --output-dir benchmark-results
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.name != 'windows-x86'
+        with:
+          name: benchmark-results-${{ matrix.name }}
+          path: benchmark-results
+          if-no-files-found: error
+
+  linux-x86:
+    name: linux-x86
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install 32-bit compiler support
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-multilib
+
+      - name: Configure 32-bit core
+        run: >-
+          cmake -S core -B build/core-x86 -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_FLAGS=-m32 -DCMAKE_EXE_LINKER_FLAGS=-m32
+          -DCMAKE_SHARED_LINKER_FLAGS=-m32 -DBUILD_TESTING=ON
+
+      - name: Build multiple-copy test
+        run: cmake --build build/core-x86 --target test_multiple_libraries --parallel
+
+      - name: Test multiple library copies
+        run: ctest --test-dir build/core-x86 -R '^multiple_libraries_native$' --output-on-failure
+
+  linux-glibc-compat:
+    name: Linux library glibc baseline
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check published Linux libraries
+        run: |
+          bash scripts/check_linux_glibc.sh 2.17 \
+            addons/MassData-Parameter/lib/linux64/libcsm_massdata.x64.so \
+            addons/MassData-Parameter/lib/linux-arm64/libcsm_massdata.arm64.so \
+            addons/MassData-Parameter/lib/nilinuxrt64/libcsm_massdata.x64.so
+
+  thread-sanitizer:
+    name: Linux ThreadSanitizer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure instrumented core
+        run: >-
+          cmake -S core -B build/core-tsan -DCMAKE_BUILD_TYPE=Debug
+          -DBUILD_TESTING=ON -DCSM_BUILD_FEATURE_EXAMPLE=ON
+          -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer -Wno-error=tsan"
+          -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
+          -DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=thread
+          -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread
+
+      - name: Build instrumented core
+        run: cmake --build build/core-tsan --parallel
+
+      - name: Run instrumented native tests
+        run: ctest --test-dir build/core-tsan -L native --output-on-failure
