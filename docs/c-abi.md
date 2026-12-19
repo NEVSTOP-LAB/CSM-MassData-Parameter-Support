@@ -2,6 +2,8 @@
 
 头文件是 `core/include/csm_massdata.h`，动态库名是 `csm_massdata`，文件名带架构标记，例如 `csm_massdata.x86.dll`、`csm_massdata.x64.dll`、`libcsm_massdata.x64.so`、`libcsm_massdata.arm64.so`。公开符号使用 C 调用约定，ABI 版本为 2。配置容量和状态容量均使用 I32；状态结构体依次包含 `int32_t start`、`size` 和 `total`，对应 LabVIEW 状态簇。
 
+同一区域的所有进程须使用 ABI 版本 2 的核心库。平台与最低环境要求见根目录 README 的兼容性说明：Windows DLL 静态链接 C 运行时且仅依赖 `KERNEL32.dll`，Linux 预编译库最低 glibc 为 2.17。
+
 ## 区域
 
 进程第一次调用核心时确定区域，之后在本进程内不可更改。确定顺序如下：

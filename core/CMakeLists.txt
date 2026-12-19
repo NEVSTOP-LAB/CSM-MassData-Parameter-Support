@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.16)
 project(csm_massdata C)
 
+if(MSVC)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 if(CMAKE_SIZEOF_VOID_P EQUAL 4)
   set(CSM_ARCH_TAG x86)
 else()

@@ -204,6 +204,14 @@ jobs:
             }
           }
 
+      - name: Check Windows runtime dependencies
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python scripts/check_windows_runtime_deps.py `
+            "package/${{ matrix.directory }}/csm_massdata.${{ matrix.arch_tag }}.dll" `
+            "example/5. multi-language/native/${{ matrix.directory }}/csm_feature.${{ matrix.arch_tag }}.dll"
+
       - name: Test example formats (Windows)
         if: runner.os == 'Windows'
         shell: pwsh

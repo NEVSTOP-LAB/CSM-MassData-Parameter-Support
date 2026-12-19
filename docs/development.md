@@ -54,6 +54,8 @@ Windows runner 还会在临时目录构建并运行各语言测试程序，不�
 - Linux x64：`linux64/`。
 - Linux ARM64：`linux-arm64/`。
 
+Windows 共享库静态链接 C 运行时，不依赖 VC++ 可再发行组件，PE 导入仅包含 `KERNEL32.dll`（示例功能库另依赖 `csm_massdata`）；PE 子系统版本为 6.00。
+
 Linux 共享库在 manylinux2014 容器中构建和测试，最低 glibc 基线为 2.17：
 
 - x64：`quay.io/pypa/manylinux2014_x86_64`（CentOS 7，GCC 10）。
@@ -198,7 +200,8 @@ dotnet test tests\core\csharp\mstest\CsmMassData.Tests.sln -c Release
 - C、Python、C# 基准，结果作为 workflow artifact 上传。
 - Linux runner 上的跨进程并发争用与尾延迟基准，结果作为 workflow artifact 上传。
 - Linux ThreadSanitizer 构建和原生并发测试。
-- Linux 共享库 glibc 基线检查：统计已提交 `linux64`/`linux-arm64` 共享库的 `GLIBC_*` 符号版本上限，超过 2.17 时失败。
+- Linux 共享库 glibc 基线检查：统计已提交 `linux64`/`linux-arm64`/`nilinuxrt64` 共享库的 `GLIBC_*` 符号版本上限，超过 2.17 时失败。
+- Windows 运行时依赖检查：确认构建出的 Windows 共享库仅导入 `KERNEL32.dll`（以及核心库之间的依赖）。
 - POSIX 目录权限与符号链接拒绝测试。
 - Linux ARM64 job 覆盖 ARM64 Linux 用户态构建、原生/跨进程测试、Python/.NET 检查与示例检查。
 
