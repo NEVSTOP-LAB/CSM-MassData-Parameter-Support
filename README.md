@@ -41,6 +41,18 @@ The reference string contains three fields — `flag`, `start position`, and `si
 - Overwritten data cannot be recovered; an old reference reads the current contents without detecting overwrite
 - All CSM modules in the same application share the same MassData buffer
 
+## Thread Safety
+
+Shared core v2 (C ABI version 2) supports concurrent calls from multiple threads in the same process. See [docs/c-abi.md](docs/c-abi.md) for the detailed contract.
+
+- All exported C API functions may be called concurrently from any thread. Threads, multiple library copies loaded in one process, and processes sharing an arena are coordinated by a local read-write lock and OS file locks.
+- Reads may run in parallel. Writes and cache-size configuration are exclusive; concurrent calls produce results consistent with some serial execution order.
+- MassData still uses one ring buffer: concurrent writes may overwrite data referenced by existing parameters, and old parameters read the current contents without detecting overwrite.
+- Input and output buffers belong to the caller; do not share the same buffer between concurrent calls without caller-side synchronization.
+- During process exit the core stops accepting new calls and waits for in-flight calls to finish; new calls return `ERR_IO`. On POSIX, a child created by `fork()` reattaches to the same arena on its first call.
+
+The concurrency contract above applies to the shared core implementation selected by `CSM_MASSDATA_VERSION==2`.
+
 ## Best Practices
 
 1. **Avoid Long-Lived Data**: Do not use MassData for data that must persist indefinitely
@@ -103,7 +115,7 @@ See the example folder for demonstrations of:
 
 LabVIEW 2017 or later
 
-Shared-core design, interfaces, build and verification status are documented under [docs](docs/README.md).
+Shared-core design, interfaces, build and verification status are documented under [docs](docs/README.md). Contribution guidelines and thread-safety requirements are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

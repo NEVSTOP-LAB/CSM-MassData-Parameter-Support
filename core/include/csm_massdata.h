@@ -8,6 +8,15 @@
 extern "C" {
 #endif
 
+/*
+ * 线程安全约定：
+ * - 所有导出函数均可从同一进程的任意线程并发调用。
+ * - 输入与输出缓冲区归调用者所有，并发调用不得共享同一缓冲区。
+ * - 读取可并行；写入和容量调整独占执行；并发调用结果与某个串行执行顺序一致。
+ * - 进程退出期间新的调用返回 CSM_MASSDATA_ERR_IO。
+ * - POSIX fork() 出的子进程在首次调用时重新附加到同一区域。
+ */
+
 #if defined(_WIN32)
 #  if defined(CSM_MASSDATA_BUILD)
 #    define CSM_MASSDATA_API __declspec(dllexport)

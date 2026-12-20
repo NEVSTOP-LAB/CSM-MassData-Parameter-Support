@@ -119,6 +119,10 @@ static csm_context_t g_ctx;
 
 static void csm_internal_os_cleanup_stale_arenas(const char *base, const char *current_leaf);
 static int csm_internal_os_remove_arena_directory(const char *path);
+static void csm_internal_os_sleep_ms(unsigned ms);
+static uint32_t csm_internal_atomic_load_u32(const void *addr);
+static void csm_internal_atomic_increment_u32(void *addr);
+static void csm_internal_atomic_decrement_u32(void *addr);
 
 typedef struct ctrl_cache_s {
     void *view;
@@ -149,16 +153,20 @@ static os_file_t g_access_file = {INVALID_HANDLE_VALUE};
 static os_file_t g_gate_file = {INVALID_HANDLE_VALUE};
 #else
 static pthread_mutex_t g_attach_guard = PTHREAD_MUTEX_INITIALIZER;
-static pthread_rwlock_t g_local_lock = PTHREAD_RWLOCK_INITIALIZER;
+static pthread_rwlock_t g_local_lock;
 static pthread_mutex_t g_cache_guard = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_status_guard = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_access_guard = PTHREAD_MUTEX_INITIALIZER;
 static os_file_t g_access_file = {-1};
 static os_file_t g_gate_file = {-1};
+static int g_local_lock_initialized;
 #endif
 static uint32_t g_access_readers;
 static int g_access_file_open;
 static int g_access_draining;
+static int g_access_reader_starting;
+static uint32_t g_detaching;
+static uint32_t g_local_writer_pending;
 
 static void csm_internal_cache_guard_lock(void)
 {
@@ -180,6 +188,9 @@ static void csm_internal_cache_guard_unlock(void)
 
 static void csm_internal_local_read_lock(void)
 {
+    while (csm_internal_atomic_load_u32(&g_local_writer_pending) != 0u) {
+        csm_internal_os_sleep_ms(1u);
+    }
 #if defined(_WIN32)
     AcquireSRWLockShared(&g_local_lock);
 #else
@@ -198,11 +209,13 @@ static void csm_internal_local_read_unlock(void)
 
 static void csm_internal_local_write_lock(void)
 {
+    csm_internal_atomic_increment_u32(&g_local_writer_pending);
 #if defined(_WIN32)
     AcquireSRWLockExclusive(&g_local_lock);
 #else
     pthread_rwlock_wrlock(&g_local_lock);
 #endif
+    csm_internal_atomic_decrement_u32(&g_local_writer_pending);
 }
 
 static void csm_internal_local_write_unlock(void)
@@ -213,6 +226,28 @@ static void csm_internal_local_write_unlock(void)
     pthread_rwlock_unlock(&g_local_lock);
 #endif
 }
+
+#if !defined(_WIN32)
+static int csm_internal_initialize_local_lock(void)
+{
+    pthread_rwlockattr_t attr;
+    int rc;
+#if defined(__GLIBC__)
+    if (pthread_rwlockattr_init(&attr) == 0) {
+        if (pthread_rwlockattr_setkind_np(
+                &attr, PTHREAD_RWLOCK_PREFER_WRITER_NONRECURSIVE_NP) == 0) {
+            rc = pthread_rwlock_init(&g_local_lock, &attr);
+        } else {
+            rc = pthread_rwlock_init(&g_local_lock, NULL);
+        }
+        pthread_rwlockattr_destroy(&attr);
+        return rc == 0;
+    }
+#endif
+    rc = pthread_rwlock_init(&g_local_lock, NULL);
+    return rc == 0;
+}
+#endif
 
 static void csm_internal_attach_guard_lock(void)
 {
@@ -378,6 +413,24 @@ static void csm_internal_atomic_store_u32(void *addr, uint32_t value)
     InterlockedExchange((volatile LONG *)addr, (LONG)value);
 #else
     __atomic_store_n((uint32_t *)addr, value, __ATOMIC_RELEASE);
+#endif
+}
+
+static void csm_internal_atomic_increment_u32(void *addr)
+{
+#if defined(_WIN32)
+    InterlockedIncrement((volatile LONG *)addr);
+#else
+    __atomic_add_fetch((uint32_t *)addr, 1u, __ATOMIC_ACQ_REL);
+#endif
+}
+
+static void csm_internal_atomic_decrement_u32(void *addr)
+{
+#if defined(_WIN32)
+    InterlockedDecrement((volatile LONG *)addr);
+#else
+    __atomic_sub_fetch((uint32_t *)addr, 1u, __ATOMIC_ACQ_REL);
 #endif
 }
 
@@ -1905,6 +1958,7 @@ static void csm_internal_release_process_resources(void)
     }
     g_access_readers = 0u;
     g_access_draining = 0;
+    g_access_reader_starting = 0;
 }
 
 static void csm_internal_detach_at_exit(void)
@@ -1912,10 +1966,13 @@ static void csm_internal_detach_at_exit(void)
     if (csm_internal_atomic_load_u32(&g_ctx.attached) == 0u) {
         return;
     }
+    csm_internal_atomic_store_u32(&g_detaching, 1u);
 #if defined(_WIN32)
     /* Other threads are already terminated when the module's exit handlers run. */
     csm_internal_release_process_resources();
 #else
+    /* Wait for API calls already in progress; new calls observe g_detaching. */
+    csm_internal_local_write_lock();
     if (g_ctx.status_view != NULL) {
         csm_internal_os_close_file(&g_ctx.status_life);
     }
@@ -1950,6 +2007,9 @@ static void csm_internal_detach_at_exit(void)
                         csm_internal_os_unlock_file(init);
                         csm_internal_os_close_file(&init);
                         csm_internal_os_remove_arena_directory(g_ctx.paths.dir);
+#if !defined(_WIN32)
+                        csm_internal_local_write_unlock();
+#endif
                         return;
                     }
                     csm_internal_os_close_file(&life);
@@ -1959,6 +2019,9 @@ static void csm_internal_detach_at_exit(void)
             csm_internal_os_close_file(&init);
         }
     }
+#if !defined(_WIN32)
+    csm_internal_local_write_unlock();
+#endif
 }
 
 #if !defined(_WIN32)
@@ -1987,10 +2050,12 @@ static void csm_internal_fork_child(void)
 {
     /* glibc ties a write-locked rwlock to the parent's thread id, so the child reinitializes. */
     pthread_mutex_init(&g_attach_guard, NULL);
-    pthread_rwlock_init(&g_local_lock, NULL);
+    (void)csm_internal_initialize_local_lock();
     pthread_mutex_init(&g_access_guard, NULL);
     pthread_mutex_init(&g_cache_guard, NULL);
     pthread_mutex_init(&g_status_guard, NULL);
+    csm_internal_atomic_store_u32(&g_detaching, 0u);
+    csm_internal_atomic_store_u32(&g_local_writer_pending, 0u);
     if (csm_internal_atomic_load_u32(&g_ctx.attached) != 0u) {
         csm_internal_release_process_resources();
         csm_internal_os_close_file(&g_ctx.life);
@@ -2106,6 +2171,14 @@ static csm_massdata_status_t csm_internal_attach_arena(void)
     if (!csm_internal_build_paths(name, &g_ctx.paths)) {
         return CSM_MASSDATA_ERR_IO;
     }
+#if !defined(_WIN32)
+    if (!g_local_lock_initialized) {
+        if (!csm_internal_initialize_local_lock()) {
+            return CSM_MASSDATA_ERR_IO;
+        }
+        g_local_lock_initialized = 1;
+    }
+#endif
     for (attempt = 1;; attempt++) {
         st = csm_internal_attach_once();
         if (st != CSM_ATTACH_RETRY) {
@@ -2120,7 +2193,6 @@ static csm_massdata_status_t csm_internal_attach_arena(void)
         return st;
     }
     g_ctx.keep_name = 0;
-    csm_internal_atomic_store_u32(&g_ctx.attached, 1u);
     csm_internal_os_pin_library();
     if (!exit_handler_registered) {
         exit_handler_registered = 1;
@@ -2129,16 +2201,24 @@ static csm_massdata_status_t csm_internal_attach_arena(void)
 #if !defined(_WIN32)
     pthread_once(&g_fork_handlers_once, csm_internal_register_fork_handlers);
 #endif
+    csm_internal_atomic_store_u32(&g_ctx.attached, 1u);
     return CSM_MASSDATA_OK;
 }
 
 static csm_massdata_status_t csm_internal_ensure_attached(void)
 {
     csm_massdata_status_t st;
+    if (csm_internal_atomic_load_u32(&g_detaching) != 0u) {
+        return CSM_MASSDATA_ERR_IO;
+    }
     if (csm_internal_atomic_load_u32(&g_ctx.attached) != 0u) {
         return CSM_MASSDATA_OK;
     }
     csm_internal_attach_guard_lock();
+    if (csm_internal_atomic_load_u32(&g_detaching) != 0u) {
+        csm_internal_attach_guard_unlock();
+        return CSM_MASSDATA_ERR_IO;
+    }
     if (csm_internal_atomic_load_u32(&g_ctx.attached) == 0u) {
         st = csm_internal_attach_arena();
         if (st != CSM_MASSDATA_OK) {
@@ -2147,6 +2227,34 @@ static csm_massdata_status_t csm_internal_ensure_attached(void)
         }
     }
     csm_internal_attach_guard_unlock();
+    return CSM_MASSDATA_OK;
+}
+
+static csm_massdata_status_t csm_internal_enter_read(void)
+{
+    csm_massdata_status_t st = csm_internal_ensure_attached();
+    if (st != CSM_MASSDATA_OK) {
+        return st;
+    }
+    csm_internal_local_read_lock();
+    if (csm_internal_atomic_load_u32(&g_detaching) != 0u) {
+        csm_internal_local_read_unlock();
+        return CSM_MASSDATA_ERR_IO;
+    }
+    return CSM_MASSDATA_OK;
+}
+
+static csm_massdata_status_t csm_internal_enter_write(void)
+{
+    csm_massdata_status_t st = csm_internal_ensure_attached();
+    if (st != CSM_MASSDATA_OK) {
+        return st;
+    }
+    csm_internal_local_write_lock();
+    if (csm_internal_atomic_load_u32(&g_detaching) != 0u) {
+        csm_internal_local_write_unlock();
+        return CSM_MASSDATA_ERR_IO;
+    }
     return CSM_MASSDATA_OK;
 }
 
@@ -2178,7 +2286,9 @@ static int csm_internal_open_access_files(void)
 /*
  * Writers hold the gate lock exclusively while waiting for the access lock. Readers pass the
  * gate before taking or joining the process's shared access lock, so waiting writers are not
- * starved. All operations on the two handles run under access_guard.
+ * starved. Blocking OS lock waits run outside access_guard so releasing an access lock never
+ * waits on another thread's OS lock acquisition. The local rwlock keeps local writers exclusive
+ * with local readers; reader group start is serialized by g_access_reader_starting.
  */
 static csm_massdata_status_t csm_internal_acquire_access(int exclusive, access_guard_t *g)
 {
@@ -2192,51 +2302,69 @@ static csm_massdata_status_t csm_internal_acquire_access(int exclusive, access_g
             return CSM_MASSDATA_ERR_IO;
         }
         if (exclusive) {
-            if (csm_internal_os_lock_file(g_gate_file, 1, 0) != ACQ_OK) {
+            if (g_access_readers > 0u || g_access_reader_starting) {
                 csm_internal_access_guard_unlock();
+                csm_internal_os_sleep_ms(1u);
+                continue;
+            }
+            csm_internal_access_guard_unlock();
+            if (csm_internal_os_lock_file(g_gate_file, 1, 0) != ACQ_OK) {
                 return CSM_MASSDATA_ERR_IO;
             }
             r = csm_internal_os_lock_file(g_access_file, 1, 0);
             csm_internal_os_unlock_file(g_gate_file);
             if (r != ACQ_OK) {
-                csm_internal_access_guard_unlock();
                 return CSM_MASSDATA_ERR_IO;
             }
             break;
         }
-        if (g_access_readers == 0u) {
-            if (csm_internal_os_lock_file(g_gate_file, 0, 0) != ACQ_OK) {
-                csm_internal_access_guard_unlock();
-                return CSM_MASSDATA_ERR_IO;
+        if (g_access_readers > 0u) {
+            if (!g_access_draining) {
+                r = csm_internal_os_lock_file(g_gate_file, 0, 1);
+                if (r == ACQ_OK) {
+                    csm_internal_os_unlock_file(g_gate_file);
+                    g_access_readers++;
+                    csm_internal_access_guard_unlock();
+                    g->locked = 1;
+                    return CSM_MASSDATA_OK;
+                }
+                if (r != ACQ_BUSY) {
+                    csm_internal_access_guard_unlock();
+                    return CSM_MASSDATA_ERR_IO;
+                }
+                g_access_draining = 1;
             }
-            r = csm_internal_os_lock_file(g_access_file, 0, 0);
-            csm_internal_os_unlock_file(g_gate_file);
-            if (r != ACQ_OK) {
-                csm_internal_access_guard_unlock();
-                return CSM_MASSDATA_ERR_IO;
-            }
-            g_access_draining = 0;
-            g_access_readers = 1u;
-            break;
+            csm_internal_access_guard_unlock();
+            csm_internal_os_sleep_ms(1u);
+            continue;
         }
-        if (!g_access_draining) {
-            r = csm_internal_os_lock_file(g_gate_file, 0, 1);
-            if (r == ACQ_OK) {
-                csm_internal_os_unlock_file(g_gate_file);
-                g_access_readers++;
-                break;
-            }
-            if (r != ACQ_BUSY) {
-                csm_internal_access_guard_unlock();
-                return CSM_MASSDATA_ERR_IO;
-            }
-            g_access_draining = 1;
+        if (g_access_reader_starting) {
+            csm_internal_access_guard_unlock();
+            csm_internal_os_sleep_ms(1u);
+            continue;
         }
+        g_access_reader_starting = 1;
         csm_internal_access_guard_unlock();
-        csm_internal_os_sleep_ms(1u);
+        if (csm_internal_os_lock_file(g_gate_file, 0, 0) != ACQ_OK) {
+            csm_internal_access_guard_lock();
+            g_access_reader_starting = 0;
+            csm_internal_access_guard_unlock();
+            return CSM_MASSDATA_ERR_IO;
+        }
+        r = csm_internal_os_lock_file(g_access_file, 0, 0);
+        csm_internal_os_unlock_file(g_gate_file);
+        csm_internal_access_guard_lock();
+        g_access_reader_starting = 0;
+        if (r != ACQ_OK) {
+            csm_internal_access_guard_unlock();
+            return CSM_MASSDATA_ERR_IO;
+        }
+        g_access_draining = 0;
+        g_access_readers = 1u;
+        csm_internal_access_guard_unlock();
+        break;
     }
     g->locked = 1;
-    csm_internal_access_guard_unlock();
     return CSM_MASSDATA_OK;
 }
 
@@ -2599,11 +2727,10 @@ static csm_massdata_status_t csm_internal_encode_data(const void *data,
     if (data_size > 0u && data == NULL) {
         return CSM_MASSDATA_ERR_INVALID_ARG;
     }
-    st = csm_internal_ensure_attached();
+    st = csm_internal_enter_write();
     if (st != CSM_MASSDATA_OK) {
         return st;
     }
-    csm_internal_local_write_lock();
     st = csm_internal_acquire_access(1, &guard);
     if (st != CSM_MASSDATA_OK) {
         csm_internal_local_write_unlock();
@@ -2711,11 +2838,10 @@ csm_massdata_status_t CSM_ConfigMassDataParameterCacheSize(int32_t size, int32_t
     if (size <= 0 || (uint64_t)size > CSM_MAX_CAPACITY) {
         return CSM_MASSDATA_ERR_INVALID_ARG;
     }
-    st = csm_internal_ensure_attached();
+    st = csm_internal_enter_write();
     if (st != CSM_MASSDATA_OK) {
         return st;
     }
-    csm_internal_local_write_lock();
     st = csm_internal_acquire_access(1, &guard);
     if (st != CSM_MASSDATA_OK) {
         csm_internal_local_write_unlock();
@@ -2843,14 +2969,13 @@ csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
     if (size > (uint64_t)data_cap) {
         return CSM_MASSDATA_ERR_BUFFER_TOO_SMALL;
     }
-    st = csm_internal_ensure_attached();
-    if (st != CSM_MASSDATA_OK) {
-        return st;
-    }
     for (;;) {
         int exclusive = recovered_exclusive;
         if (!exclusive) {
-            csm_internal_local_read_lock();
+            st = csm_internal_enter_read();
+            if (st != CSM_MASSDATA_OK) {
+                return st;
+            }
             st = csm_internal_acquire_access(0, &guard);
             if (st != CSM_MASSDATA_OK) {
                 csm_internal_local_read_unlock();
@@ -2881,7 +3006,10 @@ csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
                 continue;
             }
         } else {
-            csm_internal_local_write_lock();
+            st = csm_internal_enter_write();
+            if (st != CSM_MASSDATA_OK) {
+                return st;
+            }
             st = csm_internal_acquire_access(1, &guard);
             if (st != CSM_MASSDATA_OK) {
                 csm_internal_local_write_unlock();
@@ -2961,16 +3089,11 @@ csm_massdata_status_t CSM_MassDataResolveArgument(const char *argument, size_t *
     if (size > (uint64_t)SIZE_MAX) {
         return CSM_MASSDATA_ERR_PARSE;
     }
-    st = csm_internal_ensure_attached();
-    if (st != CSM_MASSDATA_OK) {
-        return st;
-    }
     for (attempt = 0; attempt < 2; attempt++) {
         int exclusive = attempt != 0;
-        if (exclusive) {
-            csm_internal_local_write_lock();
-        } else {
-            csm_internal_local_read_lock();
+        st = exclusive ? csm_internal_enter_write() : csm_internal_enter_read();
+        if (st != CSM_MASSDATA_OK) {
+            return st;
         }
         st = csm_internal_acquire_access(exclusive ? 1 : 0, &guard);
         if (st != CSM_MASSDATA_OK) {
@@ -3069,11 +3192,10 @@ csm_massdata_status_t CSM_MassDataParameterStatus(csm_massdata_operation_t *acti
     control_map_t ctrl;
     csm_header_t h;
     csm_massdata_status_t st;
-    st = csm_internal_ensure_attached();
+    st = csm_internal_enter_read();
     if (st != CSM_MASSDATA_OK) {
         return st;
     }
-    csm_internal_local_read_lock();
     st = csm_internal_acquire_access(0, &guard);
     if (st != CSM_MASSDATA_OK) {
         csm_internal_local_read_unlock();
@@ -3086,7 +3208,10 @@ csm_massdata_status_t CSM_MassDataParameterStatus(csm_massdata_operation_t *acti
         }
         csm_internal_release_access(&guard);
         csm_internal_local_read_unlock();
-        csm_internal_local_write_lock();
+        st = csm_internal_enter_write();
+        if (st != CSM_MASSDATA_OK) {
+            return st;
+        }
         st = csm_internal_acquire_access(1, &guard);
         if (st == CSM_MASSDATA_OK) {
             st = csm_internal_ensure_clean_exclusive(&ctrl, &h);
@@ -3135,11 +3260,10 @@ csm_massdata_status_t CSM_MassDataGetArenaInfo(uint64_t *capacity,
     access_guard_t guard;
     control_map_t ctrl;
     csm_header_t h;
-    csm_massdata_status_t st = csm_internal_ensure_attached();
+    csm_massdata_status_t st = csm_internal_enter_read();
     if (st != CSM_MASSDATA_OK) {
         return st;
     }
-    csm_internal_local_read_lock();
     st = csm_internal_acquire_access(0, &guard);
     if (st != CSM_MASSDATA_OK) {
         csm_internal_local_read_unlock();
@@ -3172,7 +3296,10 @@ csm_massdata_status_t CSM_MassDataGetArenaInfo(uint64_t *capacity,
     }
     csm_internal_release_access(&guard);
     csm_internal_local_read_unlock();
-    csm_internal_local_write_lock();
+    st = csm_internal_enter_write();
+    if (st != CSM_MASSDATA_OK) {
+        return st;
+    }
     st = csm_internal_acquire_access(1, &guard);
     if (st == CSM_MASSDATA_OK) {
         st = csm_internal_ensure_clean_exclusive(&ctrl, &h);
