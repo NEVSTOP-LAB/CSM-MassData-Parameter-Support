@@ -136,14 +136,14 @@ python tests\core\test_crash_recovery.py --library build\win64\csm_massdata.x64.
   --python-worker tests\core\crash_writer.py
 ```
 
-区域生命周期与锁的回归用例覆盖环境变量校验、退出清理、附加与退出的竞争、中断写入恢复、同进程多副本并发与状态共享、跨进程状态隔离、控制记录序号、读负载下的写入延迟，以及 POSIX 上的 `fork()`：
+区域生命周期与锁的回归用例覆盖环境变量校验、退出清理、退出时有活动线程、附加与退出的竞争、中断写入恢复、同进程多副本并发与状态共享、多副本旧数据文件清理、跨进程状态隔离、控制记录序号、读负载下的写入延迟，以及 POSIX 上的 `fork()` 和多线程 `fork()`：
 
 ```powershell
 python tests\core\test_lifecycle.py --library build\win64\csm_massdata.x64.dll `
   --worker build\win64\lifecycle_worker.exe
 ```
 
-原生多副本测试覆盖 Windows x86/x64、Linux x86/x64 和 Linux ARM64；生命周期用例覆盖正式发布的四种平台。
+原生核心行为测试覆盖并发首次附加和同副本持续读负载下的写入进展；原生多副本测试覆盖 Windows x86/x64、Linux x86/x64 和 Linux ARM64；生命周期用例覆盖正式发布的四种平台。
 
 默认实例隔离用例在没有显式区域名的两个子进程下运行，由名为 `labview.exe` 的启动器建立父进程关系：
 

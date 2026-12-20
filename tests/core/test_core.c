@@ -18,6 +18,7 @@ typedef HANDLE core_thread_t;
 typedef DWORD (WINAPI *core_thread_entry_t)(LPVOID);
 #else
 #include <pthread.h>
+#include <time.h>
 #include <unistd.h>
 #define set_env(name, value) setenv(name, value, 1)
 #define THREAD_RETURN void *
@@ -25,6 +26,61 @@ typedef DWORD (WINAPI *core_thread_entry_t)(LPVOID);
 #define THREAD_RETURN_VALUE return NULL
 typedef pthread_t core_thread_t;
 typedef void *(*core_thread_entry_t)(void *);
+#endif
+
+#if defined(_WIN32)
+typedef LONG test_atomic_t;
+static void test_atomic_store(test_atomic_t *value, LONG next)
+{
+    InterlockedExchange(value, next);
+}
+static LONG test_atomic_load(const test_atomic_t *value)
+{
+    return InterlockedCompareExchange((volatile LONG *)value, 0, 0);
+}
+static LONG test_atomic_increment(test_atomic_t *value)
+{
+    return InterlockedIncrement(value);
+}
+static void test_sleep_ms(unsigned ms)
+{
+    Sleep((DWORD)ms);
+}
+static double test_now_seconds(void)
+{
+    LARGE_INTEGER frequency;
+    LARGE_INTEGER counter;
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&counter);
+    return (double)counter.QuadPart / (double)frequency.QuadPart;
+}
+#else
+typedef int test_atomic_t;
+static void test_atomic_store(test_atomic_t *value, int next)
+{
+    __atomic_store_n(value, next, __ATOMIC_RELEASE);
+}
+static int test_atomic_load(const test_atomic_t *value)
+{
+    return __atomic_load_n(value, __ATOMIC_ACQUIRE);
+}
+static int test_atomic_increment(test_atomic_t *value)
+{
+    return __atomic_add_fetch(value, 1, __ATOMIC_ACQ_REL);
+}
+static void test_sleep_ms(unsigned ms)
+{
+    struct timespec request;
+    request.tv_sec = (time_t)(ms / 1000u);
+    request.tv_nsec = (long)(ms % 1000u) * 1000000L;
+    (void)nanosleep(&request, NULL);
+}
+static double test_now_seconds(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
 #endif
 
 #define CHECK(cond)                                                          \
@@ -345,6 +401,183 @@ static int test_concurrent_reads_and_writes(void)
     return 0;
 }
 
+#define FIRST_ATTACH_THREADS 8
+
+typedef struct first_attach_context_s {
+    test_atomic_t *start;
+    test_atomic_t ready;
+    test_atomic_t failed;
+    int index;
+} first_attach_context_t;
+
+static THREAD_RETURN concurrent_first_attach(THREAD_ARG opaque)
+{
+    first_attach_context_t *context = (first_attach_context_t *)opaque;
+    unsigned char payload[64];
+    unsigned char out[64];
+    char argument[CSM_MASSDATA_MAX_ARGUMENT_LEN];
+    size_t out_size;
+    int iteration;
+
+    memset(payload, (unsigned char)(context->index + 1), sizeof(payload));
+    test_atomic_increment(&context->ready);
+    while (test_atomic_load(context->start) == 0) {
+    }
+    for (iteration = 0; iteration < 20; iteration++) {
+        out_size = 0;
+        if (CSM_ConvertMassDataToArgument(payload, sizeof(payload), argument,
+                                          sizeof(argument)) != CSM_MASSDATA_OK ||
+            CSM_ConvertArgumentToMassData(argument, out, sizeof(out), &out_size) !=
+                CSM_MASSDATA_OK ||
+            out_size != sizeof(payload) ||
+            memcmp(out, payload, sizeof(payload)) != 0) {
+            test_atomic_store(&context->failed, 1);
+            break;
+        }
+    }
+    THREAD_RETURN_VALUE;
+}
+
+static int test_concurrent_first_attach(void)
+{
+    first_attach_context_t contexts[FIRST_ATTACH_THREADS];
+    core_thread_t threads[FIRST_ATTACH_THREADS];
+    test_atomic_t start;
+    size_t index;
+
+    start = 0;
+    memset(contexts, 0, sizeof(contexts));
+    for (index = 0; index < FIRST_ATTACH_THREADS; index++) {
+        contexts[index].start = &start;
+        contexts[index].index = (int)index;
+        CHECK(start_core_thread(&threads[index], concurrent_first_attach, &contexts[index]));
+    }
+    for (;;) {
+        int ready = 1;
+        for (index = 0; index < FIRST_ATTACH_THREADS; index++) {
+            if (test_atomic_load(&contexts[index].ready) == 0) {
+                ready = 0;
+                break;
+            }
+        }
+        if (ready) {
+            break;
+        }
+        test_sleep_ms(1u);
+    }
+    test_atomic_store(&start, 1);
+    for (index = 0; index < FIRST_ATTACH_THREADS; index++) {
+        join_core_thread(threads[index]);
+    }
+    for (index = 0; index < FIRST_ATTACH_THREADS; index++) {
+        CHECK(test_atomic_load(&contexts[index].failed) == 0);
+    }
+    return 0;
+}
+
+#define PROGRESS_READERS 8
+
+typedef struct progress_context_s {
+    test_atomic_t ready;
+    test_atomic_t stop;
+    test_atomic_t failed;
+    char argument[CSM_MASSDATA_MAX_ARGUMENT_LEN];
+    unsigned char expected[64];
+} progress_context_t;
+
+typedef struct progress_writer_context_s {
+    test_atomic_t done;
+    test_atomic_t failed;
+} progress_writer_context_t;
+
+static THREAD_RETURN concurrent_progress_reader(THREAD_ARG opaque)
+{
+    progress_context_t *context = (progress_context_t *)opaque;
+    unsigned char out[64];
+    size_t out_size;
+
+    test_atomic_increment(&context->ready);
+    while (test_atomic_load(&context->stop) == 0) {
+        out_size = 0;
+        if (CSM_ConvertArgumentToMassData(context->argument, out, sizeof(out), &out_size) !=
+                CSM_MASSDATA_OK ||
+            out_size != sizeof(context->expected) ||
+            memcmp(out, context->expected, sizeof(context->expected)) != 0) {
+            test_atomic_store(&context->failed, 1);
+            break;
+        }
+    }
+    THREAD_RETURN_VALUE;
+}
+
+static THREAD_RETURN concurrent_progress_writer(THREAD_ARG opaque)
+{
+    progress_writer_context_t *context = (progress_writer_context_t *)opaque;
+    unsigned char payload[64];
+    char argument[CSM_MASSDATA_MAX_ARGUMENT_LEN];
+    int iteration;
+
+    memset(payload, 0x77, sizeof(payload));
+    for (iteration = 0; iteration < 10; iteration++) {
+        if (CSM_ConvertMassDataToArgument(payload, sizeof(payload), argument,
+                                          sizeof(argument)) != CSM_MASSDATA_OK) {
+            test_atomic_store(&context->failed, 1);
+            break;
+        }
+    }
+    test_atomic_store(&context->done, 1);
+    THREAD_RETURN_VALUE;
+}
+
+static int test_local_writer_progress_under_readers(void)
+{
+    progress_context_t readers_ctx;
+    progress_writer_context_t writer_ctx;
+    core_thread_t readers[PROGRESS_READERS];
+    core_thread_t writer;
+    unsigned char payload[64];
+    size_t index;
+    double deadline;
+    int completed = 0;
+
+    memset(&readers_ctx, 0, sizeof(readers_ctx));
+    memset(&writer_ctx, 0, sizeof(writer_ctx));
+    memset(payload, 0x33, sizeof(payload));
+    memcpy(readers_ctx.expected, payload, sizeof(payload));
+    CHECK(CSM_ConfigMassDataParameterCacheSize(1024u * 1024u, 1) == CSM_MASSDATA_OK);
+    if (CSM_ConvertMassDataToArgument(payload, sizeof(payload), readers_ctx.argument,
+                                      sizeof(readers_ctx.argument)) != CSM_MASSDATA_OK) {
+        return 1;
+    }
+    for (index = 0; index < PROGRESS_READERS; index++) {
+        CHECK(start_core_thread(&readers[index], concurrent_progress_reader, &readers_ctx));
+    }
+    for (;;) {
+        if (test_atomic_load(&readers_ctx.ready) >= PROGRESS_READERS) {
+            break;
+        }
+        test_sleep_ms(1u);
+    }
+    CHECK(start_core_thread(&writer, concurrent_progress_writer, &writer_ctx));
+    deadline = test_now_seconds() + 10.0;
+    while (test_now_seconds() < deadline) {
+        if (test_atomic_load(&writer_ctx.done) != 0) {
+            completed = 1;
+            break;
+        }
+        test_sleep_ms(1u);
+    }
+    test_atomic_store(&readers_ctx.stop, 1);
+    join_core_thread(writer);
+    for (index = 0; index < PROGRESS_READERS; index++) {
+        join_core_thread(readers[index]);
+    }
+    CHECK(completed);
+    CHECK(test_atomic_load(&writer_ctx.failed) == 0);
+    CHECK(test_atomic_load(&readers_ctx.failed) == 0);
+    return 0;
+}
+
 static int expect_parse_error(const char *argument)
 {
     unsigned char out[8];
@@ -439,6 +672,9 @@ int main(void)
         return 2;
     }
     CHECK(sizeof(csm_massdata_operation_t) == 3u * sizeof(int32_t));
+    if (test_concurrent_first_attach() != 0) {
+        return 1;
+    }
     CHECK(CSM_MassDataParameterStatus(NULL, NULL, &initial_capacity[0]) == CSM_MASSDATA_OK);
     CHECK(initial_capacity[0] == 50000000);
     CHECK(initial_capacity[1] == 0x12345678);
@@ -460,6 +696,9 @@ int main(void)
       if (test_concurrent_reads_and_writes() != 0) {
             return 1;
       }
+    if (test_local_writer_progress_under_readers() != 0) {
+        return 1;
+    }
     if (test_errors_and_empty() != 0) {
         return 1;
     }

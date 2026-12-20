@@ -42,6 +42,18 @@ static double now_seconds(void)
 #endif
 }
 
+static void sleep_ms(unsigned ms)
+{
+#if defined(_WIN32)
+    Sleep((DWORD)ms);
+#else
+    struct timespec request;
+    request.tv_sec = (time_t)(ms / 1000u);
+    request.tv_nsec = (long)(ms % 1000u) * 1000000L;
+    (void)nanosleep(&request, NULL);
+#endif
+}
+
 static THREAD_RETURN reader_loop(void *opaque)
 {
     load_t *load = (load_t *)opaque;
@@ -55,6 +67,68 @@ static THREAD_RETURN reader_loop(void *opaque)
         }
     }
     THREAD_RETURN_VALUE;
+}
+
+static char g_exit_load_argument[CSM_MASSDATA_MAX_ARGUMENT_LEN];
+static long g_exit_load_ready;
+
+static long read_exit_load_ready(void)
+{
+#if defined(_WIN32)
+    return InterlockedCompareExchange(&g_exit_load_ready, 0, 0);
+#else
+    return __atomic_load_n(&g_exit_load_ready, __ATOMIC_ACQUIRE);
+#endif
+}
+
+static THREAD_RETURN exit_load_reader(void *opaque)
+{
+    unsigned char out[256];
+    size_t out_size = 0;
+    (void)opaque;
+#if defined(_WIN32)
+    InterlockedIncrement(&g_exit_load_ready);
+#else
+    __atomic_add_fetch(&g_exit_load_ready, 1, __ATOMIC_ACQ_REL);
+#endif
+    for (;;) {
+        out_size = 0;
+        (void)CSM_ConvertArgumentToMassData(g_exit_load_argument, out, sizeof(out), &out_size);
+    }
+    THREAD_RETURN_VALUE;
+}
+
+static int run_exit_load(int threads)
+{
+    unsigned char payload[64];
+    worker_thread_t handles[MAX_THREADS];
+    int index;
+    if (threads < 1 || threads > MAX_THREADS) {
+        return 2;
+    }
+    memset(payload, 0x6C, sizeof(payload));
+    if (CSM_ConvertMassDataToArgument(payload, sizeof(payload), g_exit_load_argument,
+                                      sizeof(g_exit_load_argument)) != CSM_MASSDATA_OK) {
+        return 3;
+    }
+    g_exit_load_ready = 0;
+    for (index = 0; index < threads; index++) {
+#if defined(_WIN32)
+        handles[index] = CreateThread(NULL, 0, exit_load_reader, NULL, 0, NULL);
+        if (handles[index] == NULL) {
+            return 4;
+        }
+#else
+        if (pthread_create(&handles[index], NULL, exit_load_reader, NULL) != 0) {
+            return 4;
+        }
+#endif
+    }
+    while (read_exit_load_ready() < (long)threads) {
+        sleep_ms(1u);
+    }
+    sleep_ms(20u);
+    exit(0);
 }
 
 static int write_text(const char *path, const char *text)
@@ -148,9 +222,13 @@ int main(int argc, char **argv)
     if (argc == 5 && strcmp(argv[1], "load") == 0) {
         return run_load(argv[2], atof(argv[3]), atoi(argv[4]));
     }
+    if (argc == 3 && strcmp(argv[1], "exit-load") == 0) {
+        return run_exit_load(atoi(argv[2]));
+    }
     if (argc == 2 && strcmp(argv[1], "once") == 0) {
         return run_once();
     }
-    fprintf(stderr, "usage: %s load <dir> <seconds> <threads> | once\n", argv[0]);
+    fprintf(stderr, "usage: %s load <dir> <seconds> <threads> | exit-load <threads> | once\n",
+            argv[0]);
     return 2;
 }

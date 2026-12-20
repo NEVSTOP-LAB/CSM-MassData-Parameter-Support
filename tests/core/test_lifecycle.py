@@ -198,6 +198,107 @@ def child_read_argument(library: str, argument: str) -> int:
     return 0 if status == 0 else 1
 
 
+def child_exit_during_load(library: str, worker: str) -> int:
+    env = os.environ.copy()
+    result = subprocess.run([worker, "exit-load", "4"], env=env,
+                            capture_output=True, text=True, timeout=60)
+    if result.returncode != 0:
+        print(f"exit-load worker failed ({result.returncode}): {result.stderr}")
+        return 1
+    leaf = (pathlib.Path(os.environ["CSM_MASSDATA_RUNTIME_DIR"]) /
+            arena_leaf(os.environ["CSM_MASSDATA_ARENA"]))
+    if leaf.exists():
+        print("arena directory left after exit during load: "
+              f"{sorted(p.name for p in leaf.iterdir())}")
+        return 1
+    return 0
+
+
+def child_threaded_fork(library: str) -> int:
+    core = load_core(library)
+    if core.CSM_ConfigMassDataParameterCacheSize(1 << 20, 1) != 0:
+        return 2
+    payload = b"threaded-fork" * 4
+    argument = write(core, payload)
+    stop = threading.Event()
+    errors = []
+
+    def reader() -> None:
+        while not stop.is_set():
+            status, data = read(core, argument, len(payload))
+            if status != 0 or data != payload:
+                errors.append(status)
+                return
+
+    readers = [threading.Thread(target=reader, daemon=True) for _ in range(4)]
+    for thread in readers:
+        thread.start()
+    time.sleep(0.05)
+    pid = os.fork()
+    if pid == 0:
+        status, restored = read(core, argument, len(payload))
+        child_argument = write(core, b"child-after-fork")
+        code = 0 if status == 0 and restored == payload and child_argument else 1
+        os._exit(code)
+    _, wait_status = os.waitpid(pid, 0)
+    stop.set()
+    for thread in readers:
+        thread.join(timeout=10)
+    if any(thread.is_alive() for thread in readers):
+        print("parent reader threads did not stop")
+        return 1
+    if os.waitstatus_to_exitcode(wait_status) != 0:
+        print("child failed after threaded fork")
+        return 1
+    if errors:
+        print(f"parent reads failed during or after fork: {errors[:3]}")
+        return 1
+    status, restored = read(core, argument, len(payload))
+    if status != 0 or restored != payload:
+        print(f"parent read after threaded fork: {status}")
+        return 1
+    return 0
+
+
+def child_stale_data_cleanup(library: str, second_library: str) -> int:
+    first = load_core(library)
+    second = load_core(second_library)
+    first.CSM_MassDataGetArenaInfo.argtypes = [ctypes.POINTER(ctypes.c_uint64)] * 5
+    first.CSM_MassDataGetArenaInfo.restype = ctypes.c_int
+    if first.CSM_ConfigMassDataParameterCacheSize(4096, 1) != 0:
+        return 2
+    payload = b"cleanup" * 8
+    argument = write(first, payload)
+    status, data = read(second, argument, len(payload))
+    if status != 0 or data != payload:
+        print(f"second copy read failed: {status}")
+        return 3
+    if first.CSM_ConfigMassDataParameterCacheSize(8192, 1) != 0:
+        return 4
+    status, _ = read(second, argument, len(payload))
+    if status != 0:
+        print(f"second copy read after resize failed: {status}")
+        return 5
+    capacity = ctypes.c_uint64()
+    generation = ctypes.c_uint64()
+    total = ctypes.c_uint64()
+    oldest = ctypes.c_uint64()
+    instance = ctypes.c_uint64()
+    if first.CSM_MassDataGetArenaInfo(ctypes.byref(capacity), ctypes.byref(generation),
+                                      ctypes.byref(total), ctypes.byref(oldest),
+                                      ctypes.byref(instance)) != 0:
+        return 6
+    leaf = (pathlib.Path(os.environ["CSM_MASSDATA_RUNTIME_DIR"]) /
+            arena_leaf(os.environ["CSM_MASSDATA_ARENA"]))
+    expected = f"data-{generation.value:016x}.bin"
+    data_files = sorted(p.name for p in leaf.iterdir()
+                        if p.name.startswith("data-") and p.name.endswith(".bin"))
+    if data_files != [expected]:
+        print(f"stale data files: {data_files}, expected [{expected}]")
+        return 7
+    return 0
+
+
 def child_multiple_libraries(library: str, second_library: str) -> int:
     class Operation(ctypes.Structure):
         _fields_ = [("start", ctypes.c_int32), ("size", ctypes.c_int32),
@@ -475,17 +576,41 @@ def test_fork(args, runtime: pathlib.Path) -> None:
               "forked child shares arena without breaking parent")
 
 
+def test_exit_during_load(args, runtime: pathlib.Path) -> None:
+    expect_ok(run_child(args, "exit-load", f"exit-load-{os.getpid()}", runtime),
+              "exit waits for active calls and cleans arena")
+
+
+def test_threaded_fork(args, runtime: pathlib.Path) -> None:
+    if not hasattr(os, "fork"):
+        print("threaded-fork: skipped on this platform")
+        return
+    expect_ok(run_child(args, "threaded-fork", f"threaded-fork-{os.getpid()}", runtime),
+              "fork while other threads use the arena")
+
+
+def test_stale_data_cleanup(args, runtime: pathlib.Path) -> None:
+    second_library = runtime / pathlib.Path(args.library).name
+    shutil.copy2(args.library, second_library)
+    expect_ok(run_child(args, "stale-data-cleanup", f"stale-data-{os.getpid()}",
+                        runtime, "--second-library", str(second_library)),
+              "old data files are removed after remap")
+
+
 TESTS = {
     "multiple-libraries": test_multiple_libraries,
     "status-crash-cleanup": test_status_crash_cleanup,
     "environment": test_environment_limits,
     "exit-cleanup": test_exit_cleanup,
+    "exit-during-load": test_exit_during_load,
     "attach-race": test_attach_detach_race,
     "stale-init-lock": test_stale_init_lock,
+    "stale-data-cleanup": test_stale_data_cleanup,
     "recovery": test_recovery,
     "control-seq": test_control_seq,
     "writer-latency": test_writer_latency,
     "fork": test_fork,
+    "threaded-fork": test_threaded_fork,
 }
 
 
@@ -513,6 +638,12 @@ def main() -> int:
         return child_writer_latency(library, args.worker, args.dir)
     if args.child == "fork":
         return child_fork(library)
+    if args.child == "exit-load":
+        return child_exit_during_load(library, args.worker)
+    if args.child == "threaded-fork":
+        return child_threaded_fork(library)
+    if args.child == "stale-data-cleanup":
+        return child_stale_data_cleanup(library, args.second_library)
     if args.child == "read-argument":
         return child_read_argument(library, args.argument)
     if args.child == "multiple-libraries":

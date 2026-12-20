@@ -3,6 +3,7 @@ project(csm_massdata C)
 
 if(MSVC)
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  add_compile_options(/utf-8)
 endif()
 
 if(CMAKE_SIZEOF_VOID_P EQUAL 4)
