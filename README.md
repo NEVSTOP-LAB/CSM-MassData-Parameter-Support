@@ -103,7 +103,9 @@ Prebuilt shared core libraries and minimum platform requirements:
 
 The shared core v2 C API accepts simulation descriptions such as
 `<MassData>Sim:Sine;DT:1D DBL;Amp:2;Freq:5` without accessing the shared cache.
-The LabVIEW decoding VI and legacy FGV do not yet accept these descriptions.
+Simulated data can be encoded as an ordinary cache reference using the existing
+encoding API. Direct decoding of simulation descriptions by the LabVIEW V2 VI
+has not been verified; the legacy FGV does not implement simulation.
 See [simulation parameters](docs/c-abi.md#模拟参数) for types and defaults.
 
 ## Examples

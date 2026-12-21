@@ -685,6 +685,39 @@ static int test_simulated_i32_ramp(void)
     return 0;
 }
 
+static int test_simulation_existing_reference_compatibility(void)
+{
+    const unsigned char original[] = {7, 11, 13, 17};
+    unsigned char simulated[16];
+    unsigned char output[16];
+    char existing_argument[CSM_MASSDATA_MAX_ARGUMENT_LEN];
+    char simulated_argument[CSM_MASSDATA_MAX_ARGUMENT_LEN];
+    char type[32];
+    size_t size;
+
+    CHECK(CSM_ConfigMassDataParameterCacheSize(4096, 1) == CSM_MASSDATA_OK);
+    CHECK(CSM_ConvertMassDataToArgumentWithDataType(original, sizeof(original), "1D U8",
+                                    existing_argument, sizeof(existing_argument)) ==
+        CSM_MASSDATA_OK);
+    CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Ramp;DT:1D I32;Cnt:3;Start:1;Inc:2",
+                            simulated, sizeof(simulated), &size) == CSM_MASSDATA_OK);
+    CHECK(size == sizeof(simulated));
+    CHECK(CSM_ConvertMassDataToArgumentWithDataType(simulated, size, "1D I32",
+                                    simulated_argument, sizeof(simulated_argument)) ==
+        CSM_MASSDATA_OK);
+    CHECK(strncmp(simulated_argument, "<MassData>Start:", 16) == 0);
+    CHECK(strstr(simulated_argument, ";Size:16;DataType:1D I32") != NULL);
+    CHECK(CSM_ConvertArgumentToMassData(simulated_argument, output, sizeof(output), &size) ==
+        CSM_MASSDATA_OK);
+    CHECK(size == sizeof(simulated) && memcmp(output, simulated, size) == 0);
+    CHECK(CSM_MassDataDataTypeString(simulated_argument, NULL, 0, type, sizeof(type)) ==
+        CSM_MASSDATA_OK && strcmp(type, "1D I32") == 0);
+    CHECK(CSM_ConvertArgumentToMassData(existing_argument, output, sizeof(output), &size) ==
+        CSM_MASSDATA_OK);
+    CHECK(size == sizeof(original) && memcmp(output, original, size) == 0);
+    return 0;
+}
+
 static int test_simulated_values(void)
 {
     const unsigned char expected_dbl[] = {
@@ -835,6 +868,7 @@ int main(void)
         return 1;
     }
     if (test_errors_and_empty() != 0 || test_simulated_i32_ramp() != 0 ||
+        test_simulation_existing_reference_compatibility() != 0 ||
         test_simulated_values() != 0 || test_simulated_errors() != 0 ||
         test_simulated_concurrency() != 0) {
         return 1;
