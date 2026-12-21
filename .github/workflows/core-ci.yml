@@ -170,6 +170,17 @@ jobs:
         if: runner.os == 'Linux'
         run: python tests/core/bench_simulation.py --worker "$CSM_BENCH_CONTENTION" --output-dir benchmark-results
 
+      - name: Simulation scheduling comparison (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          for cpus in 2 4; do
+            for priority in 0 10; do
+              python tests/core/bench_simulation.py --worker "$CSM_BENCH_CONTENTION" \
+                --size 65536 --repeat 3 --cpu-count "$cpus" --simulation-nice "$priority" \
+                --output-dir "benchmark-results/scheduling-${cpus}cpu-nice${priority}"
+            done
+          done
+
       - uses: actions/upload-artifact@v4
         if: matrix.name != 'windows-x86'
         with:

@@ -80,6 +80,17 @@ def parse_argument(text: str) -> tuple[int, int]:
     return int(match.group(1)), int(match.group(2))
 
 
+def read_target_argument(path: pathlib.Path) -> str:
+    deadline = time.monotonic() + 2.0
+    while True:
+        try:
+            return path.read_text(encoding="utf-8")
+        except PermissionError:
+            if os.name != "nt" or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.01)
+
+
 def percentile(sorted_values: list[int], fraction: float) -> int:
     if not sorted_values:
         return 0
@@ -118,7 +129,8 @@ def summarize(case: dict, role: str, values: list[int], calls_per_worker: int,
 
 
 def run_case(worker: pathlib.Path, case: dict, raw_writer: csv.writer,
-             simulation_results: list | None = None) -> tuple[list[dict], float]:
+             simulation_results: list | None = None,
+             scheduling_results: list | None = None) -> tuple[list[dict], float]:
     workers = []
     simulators = []
     init_proc = None
@@ -139,7 +151,7 @@ def run_case(worker: pathlib.Path, case: dict, raw_writer: csv.writer,
             )
             wait_for_file(workdir / "target.arg", 30.0, init_proc, "init worker")
             target_start, target_size = parse_argument(
-                (workdir / "target.arg").read_text(encoding="utf-8")
+                read_target_argument(workdir / "target.arg")
             )
             if target_size != case["size"]:
                 raise RuntimeError(
@@ -184,6 +196,10 @@ def run_case(worker: pathlib.Path, case: dict, raw_writer: csv.writer,
                     text=True, encoding="utf-8"
                 )
                 simulators.append((outfile, proc))
+                if case.get("simulation_nice") is not None:
+                    os.setpriority(os.PRIO_PROCESS, proc.pid, case["simulation_nice"])
+                    if os.getpriority(os.PRIO_PROCESS, proc.pid) != case["simulation_nice"]:
+                        raise RuntimeError(f"simulator {index} priority was not applied")
 
             for role, index, _, proc in workers:
                 wait_for_file(
@@ -240,6 +256,12 @@ def run_case(worker: pathlib.Path, case: dict, raw_writer: csv.writer,
 
             latencies = {"write": [], "read": []}
             for role, index, outfile, _ in workers:
+                sched_file = pathlib.Path(str(outfile) + ".sched")
+                if scheduling_results is not None and sched_file.is_file():
+                    values = list(map(int, sched_file.read_text(encoding="ascii").strip().split(",")))
+                    if len(values) != 5 or any(value < 0 for value in values):
+                        raise RuntimeError(f"invalid scheduler statistics in {sched_file.name}")
+                    scheduling_results.append([case["name"], role, index, *values])
                 values = []
                 with outfile.open("r", encoding="ascii") as handle:
                     for seq, line in enumerate(handle):

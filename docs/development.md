@@ -197,6 +197,8 @@ ctest --test-dir build/core -R '^simulation_benchmark_smoke$' --output-on-failur
 
 基准输出环境、模拟吞吐量、缓存延迟摘要及原始数据；运行结构和指标定义见 [performance.md](performance.md)。
 
+Linux 上可使用 `--cpu-count` 限制进程组可用的 CPU 数、`--simulation-nice` 设置独立模拟进程的 nice 值、`--size` 选择缓存载荷，并使用 `--repeat` 交替顺序重复测量。`simulation_scheduler.csv` 保存缓存工作进程的内核调度统计，未提供统计的平台只输出表头。
+
 C# 核心测试包装位于 `tests/core/csharp/CsmMassData/`，需要 .NET 8 SDK。MSTest 测试项目使用 `Microsoft.NET.Test.Sdk`、`MSTest.TestAdapter` 和 `MSTest.TestFramework` 三个标准包，需要从 NuGet 还原。检查程序不依赖包：
 
 ```powershell
@@ -216,6 +218,7 @@ dotnet test tests\core\csharp\mstest\CsmMassData.Tests.sln -c Release
 - C、Python、C# 基准，结果作为 workflow artifact 上传。
 - Linux runner 上的跨进程并发争用与尾延迟基准，结果作为 workflow artifact 上传。
 - Linux runner 上的模拟生成吞吐量及其与真实缓存读写并发的延迟对照，结果作为 workflow artifact 上传。
+- Linux runner 上的 CPU 配额与模拟进程优先级重复对照，调度统计和延迟数据作为 workflow artifact 上传。
 - Linux ThreadSanitizer 构建和原生并发测试。
 - Linux 共享库 glibc 基线检查：统计已提交 `linux64`/`linux-arm64`/`nilinuxrt64` 共享库的 `GLIBC_*` 符号版本上限，超过 2.17 时失败。
 - Linux 共享库直接运行时依赖白名单检查；在 manylinux2014 x64 容器以 glibc 2.17 加载已提交的 `linux64` 和 `nilinuxrt64` 库。ARM64 只做 ELF 检查，不在该容器中加载。

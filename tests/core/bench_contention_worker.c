@@ -6,6 +6,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(__linux__)
+#include <sys/resource.h>
+#endif
+
 #if defined(_WIN32)
 #include <process.h>
 #include <windows.h>
@@ -189,6 +193,45 @@ static int write_latencies(const char *path, const uint64_t *values, size_t coun
     return fclose(f) == 0;
 }
 
+#if defined(__linux__)
+typedef struct scheduler_snapshot_s {
+    unsigned long long running_ns;
+    unsigned long long waiting_ns;
+    unsigned long long timeslices;
+    long voluntary;
+    long involuntary;
+} scheduler_snapshot_t;
+
+static int scheduler_snapshot(scheduler_snapshot_t *snapshot)
+{
+    struct rusage usage;
+    FILE *file = fopen("/proc/self/schedstat", "rb");
+    int fields;
+    if (file == NULL) return 0;
+    fields = fscanf(file, "%llu %llu %llu", &snapshot->running_ns,
+                    &snapshot->waiting_ns, &snapshot->timeslices);
+    fclose(file);
+    if (fields != 3 || getrusage(RUSAGE_SELF, &usage) != 0) return 0;
+    snapshot->voluntary = usage.ru_nvcsw;
+    snapshot->involuntary = usage.ru_nivcsw;
+    return 1;
+}
+
+static void write_scheduler_stats(const char *outfile, const scheduler_snapshot_t *before)
+{
+    scheduler_snapshot_t after;
+    char path[MAX_PATH_LEN];
+    char result[256];
+    if (!scheduler_snapshot(&after) ||
+        snprintf(path, sizeof(path), "%s.sched", outfile) >= (int)sizeof(path)) return;
+    snprintf(result, sizeof(result), "%llu,%llu,%llu,%ld,%ld\n",
+             after.running_ns - before->running_ns, after.waiting_ns - before->waiting_ns,
+             after.timeslices - before->timeslices, after.voluntary - before->voluntary,
+             after.involuntary - before->involuntary);
+    (void)write_text_file(path, result);
+}
+#endif
+
 static int run_init(const char *dir, const char *capacity_text, const char *size_text)
 {
     uint64_t capacity;
@@ -249,6 +292,10 @@ static int run_writer(const char *dir, const char *size_text, const char *calls_
     uint64_t *samples;
     size_t i;
     csm_massdata_status_t st;
+#if defined(__linux__)
+    scheduler_snapshot_t scheduler_before;
+    int scheduler_available;
+#endif
 
     if (!parse_u64(size_text, &size_u) || !parse_u64(calls_text, &calls_u) ||
         !parse_u64(warmup_text, &warmup_u) || size_u == 0u || calls_u == 0u ||
@@ -282,6 +329,9 @@ static int run_writer(const char *dir, const char *size_text, const char *calls_
         free(samples);
         return 5;
     }
+#if defined(__linux__)
+    scheduler_available = scheduler_snapshot(&scheduler_before);
+#endif
     for (i = 0; i < (size_t)calls_u; i++) {
         uint64_t begin = now_ns();
         st = CSM_ConvertMassDataToArgument(payload, (size_t)size_u, argument,
@@ -294,6 +344,9 @@ static int run_writer(const char *dir, const char *size_text, const char *calls_
             return 6;
         }
     }
+#if defined(__linux__)
+    if (scheduler_available) write_scheduler_stats(outfile, &scheduler_before);
+#endif
     if (!write_latencies(outfile, samples, (size_t)calls_u)) {
         fprintf(stderr, "writer: cannot write latencies\n");
         free(payload);
@@ -319,6 +372,10 @@ static int run_reader(const char *dir, const char *size_text, const char *calls_
     size_t out_size = 0;
     size_t i;
     csm_massdata_status_t st;
+#if defined(__linux__)
+    scheduler_snapshot_t scheduler_before;
+    int scheduler_available;
+#endif
 
     if (!parse_u64(size_text, &size_u) || !parse_u64(calls_text, &calls_u) ||
         !parse_u64(warmup_text, &warmup_u) || size_u == 0u || calls_u == 0u ||
@@ -361,6 +418,9 @@ static int run_reader(const char *dir, const char *size_text, const char *calls_
         free(samples);
         return 6;
     }
+#if defined(__linux__)
+    scheduler_available = scheduler_snapshot(&scheduler_before);
+#endif
     for (i = 0; i < (size_t)calls_u; i++) {
         uint64_t begin = now_ns();
         st = CSM_ConvertArgumentToMassData(argument, out, (size_t)size_u, &out_size);
@@ -374,6 +434,9 @@ static int run_reader(const char *dir, const char *size_text, const char *calls_
             return 7;
         }
     }
+#if defined(__linux__)
+    if (scheduler_available) write_scheduler_stats(outfile, &scheduler_before);
+#endif
     if (!write_latencies(outfile, samples, (size_t)calls_u)) {
         fprintf(stderr, "reader: cannot write latencies\n");
         free(expected);

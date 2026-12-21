@@ -104,6 +104,7 @@
 - `simulation_throughput.csv`：各组模拟调用数、吞吐量和进程计时。
 - `simulation_cache_summary.csv`：各组真实缓存读写的均值及 p50 至 p99.9 延迟。
 - `simulation_cache_raw.csv.gz`：每次缓存调用的原始延迟。
+- `simulation_scheduler.csv`：Linux 缓存读写进程在测量循环内的运行时间、运行队列等待、时间片及自愿和非自愿上下文切换次数；无法读取内核统计时不包含对应进程。
 
 同载荷按模拟进程数比较缓存读写延迟；共享 runner 的 CPU 调度和负载会影响结果，单次测量不代表实时保证，也不构成固定性能门槛。未测量 LabVIEW、Python 或 .NET 绑定的调用开销。
 
@@ -133,6 +134,25 @@
 
 64 KiB 写入在 4 个模拟进程下的 p99.9 分别为 13.022 ms 和 12.012 ms，无模拟时为 0.369 ms 和 1.928 ms。过度订阅、调度和锁争用的影响尚未区分，后续分析见 [#59](https://github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/issues/59)。
 
+对提交 `cabc64d` 的三次独立 runner 测量均复现写入尾延迟上升。每次使用 4 个逻辑 CPU，4 个读进程、4 个写进程，以及 0 或 4 个模拟进程；64 KiB 写入延迟如下，单位为 ms：
+
+| CI 运行 | 平台 | p99（0 / 4 模拟进程） | p99.9（0 / 4 模拟进程） |
+| --- | --- | --- | --- |
+| [50754714585](https://github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/actions/runs/50754714585) | x64 | 0.472 / 6.032 | 2.170 / 14.276 |
+| 50754714585 | ARM64 | 0.414 / 3.041 | 2.329 / 14.127 |
+| [50754733282](https://github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/actions/runs/50754733282) | x64 | 0.348 / 3.784 | 0.475 / 14.917 |
+| 50754733282 | ARM64 | 0.186 / 1.818 | 3.023 / 12.505 |
+| [50754750153](https://github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/actions/runs/50754750153) | x64 | 0.391 / 5.030 | 0.592 / 14.869 |
+| 50754750153 | ARM64 | 0.328 / 2.981 | 2.227 / 15.489 |
+
+三次使用独立共享 runner，运行顺序和 CPU 配额未作对照；这些数据不验证下述调度对照配置，也不能单独确定尾延迟根因。
+
+### 调度对照
+
+Linux CI 对 64 KiB 缓存载荷分别使用 2、4 个逻辑 CPU 和模拟进程 nice 值 0、10，各运行三次；每次包含 0、1、4 个模拟进程，奇数和偶数轮的运行顺序相反。结果分别保存于 `scheduling-<CPU数>cpu-nice<nice值>/`。CPU 亲和性从当前进程允许使用的 CPU 中选择，子进程继承该限制。模拟进程 nice 值越高，其 CPU 调度优先级越低；这不会限制缓存进程，但可能降低模拟吞吐量。
+
+运行队列等待和上下文切换是整个进程测量窗口的统计，不是单次调用的锁等待或持锁时间，不能单独确定尾延迟根因。nice 对照只适用于独立模拟进程；共享进程中的库调用不会更改宿主线程优先级。需要低延迟的部署应避免 CPU 过度订阅，并在实际目标环境中测量吞吐量和尾延迟。
+
 ## 复现
 
 ```bash
@@ -152,6 +172,11 @@ python tests/core/bench_contention.py --worker build/core/bin/bench_contention_w
 # 模拟生成吞吐量与真实缓存读写延迟（Linux）
 python tests/core/bench_simulation.py --worker build/core/bin/bench_contention_worker \
   --output-dir benchmark-results
+
+# 64 KiB 载荷、4 个 CPU、模拟进程 nice 10，交替顺序重复三轮（Linux）
+python tests/core/bench_simulation.py --worker build/core/bin/bench_contention_worker \
+  --size 65536 --cpu-count 4 --simulation-nice 10 --repeat 3 \
+  --output-dir benchmark-results/scheduling-4cpu-nice10
 ```
 
 GitHub Actions 的 `Core CI` 也会在 `ubuntu-latest` 和 `windows-latest` 上运行 C、Python、C# 基准，并在 Linux x64、Linux ARM64 上运行跨进程争用和模拟生成基准，把环境、CSV 和原始延迟压缩文件作为 workflow artifact 上传。托管运行器每次实例不同，这些结果只作报告和回归观察，不作为固定性能门槛。
