@@ -22,6 +22,32 @@
 > - `DataType(optional)`: The type of the data, defined by the CSM Data Type String VI.
 
 > [!NOTE]
+> <b>CSM Massdata Simulation Argument Format (Sim)</b>
+>
+> The shared core V2 decode interface can generate simulated data directly from a `<MassData>Sim:` description without reading or writing the shared cache, so cache read/write status is unchanged. `DataType` (abbreviation `DT`) is required, and the legacy FGV implementation does not support simulation. Examples:
+> - `<MassData>Sim:Sine;DataType:Waveform`
+> - `<MassData>Sim:Sine;DT:1D DBL;Amp:2;Freq:5`
+> - `<MassData>Sim:Ramp;DT:1D I32;Start:0;Inc:1;Cnt:1000`
+> - `<MassData>Sim:Pulse;DT:1D Boolean;Per:100;Hi:50`
+> - `<MassData>Sim:Noise;DT:1D DBL;Amp:2;Seed:7`
+>
+> `Sim` accepts `Sine`, `Ramp`, `Pulse`, `Triangle`, `Square`, `Sawtooth`, and `Noise`. `DataType` accepts `Waveform`, `1D Double Float` (or `1D DBL`), `1D SGL`, `1D I8/I16/I32/I64`, `1D U8/U16/U32/U64`, and `1D Boolean`, case-insensitively. Tags are case-insensitive, field order is free, and only the full names or abbreviations listed below are accepted. All fields except `DataType` may be omitted and use their default values:
+> - `DataType` / `DT`: Required, target data type
+> - `Amplitude` / `Amp`: Default `1`, amplitude of periodic waves or noise
+> - `Frequency` / `Freq`: Default `10`, frequency of periodic waves (Hz)
+> - `Phase` / `Ph`: Default `0`, initial phase of periodic waves (radians)
+> - `Offset` / `Off`: Default `0`, offset of periodic waves or noise
+> - `SampleRate` / `SR`: Default `1000`, sample rate (Hz)
+> - `Count` / `Cnt`: Default `1000`, number of points, range `0..1000000`
+> - `Start` / `St`: Default `0`, first value of the ramp
+> - `Step` / `Inc`: Default `1`, increment between ramp values
+> - `Period` / `Per`: Default `100`, pulse period in points
+> - `High` / `Hi`: Default `50`, high-level points per period
+> - `Seed` / `Sd`: Default `1`, noise seed (U32)
+>
+> `Sine`, `Ramp`, `Triangle`, `Square`, `Sawtooth`, and `Noise` support `Waveform` and all numeric array types listed above; `Pulse` also supports `1D Boolean`. If `DataType` / `DT` appears more than once, the first value wins; any other duplicate, unknown, or inapplicable field reports an error. Unsupported combinations, non-finite values, out-of-range `Count`, `SampleRate <= 0`, and out-of-range `Period` / `High` all report errors. When passing a simulation description through a CSM message, process separators such as semicolons with the existing argument escaping rules. See the simulation parameters section of `docs/c-abi.md` for the complete rules.
+
+> [!NOTE]
 > <b>Conditional Disable Symbol</b>
 >
 > The public VIs select the shared-core implementation through the Conditional Disable Structure. The `CSM_MASSDATA_VERSION==2` branch calls the shared core library; the `Default` branch keeps the legacy FGV implementation. This repository's project defines `CSM_MASSDATA_VERSION,2` in `CCSymbols`. When using these VIs in another LabVIEW project, define the same symbol in that project's Conditional Disable Settings; otherwise the public VIs use the legacy FGV implementation. See `docs/labview.md` for details.
@@ -43,6 +69,8 @@ It is recommended to configure an appropriate cache size that is not too large t
 
 ### CSM - Convert Argument to MassData.vim
 Converts a Massdata argument back to raw data.
+
+Shared core V2 supports both regular cache references and `<MassData>Sim:` simulation descriptions; simulation descriptions generate data directly without accessing the shared cache.
 
 > - Ref: CSM Massdata Argument Format
 
