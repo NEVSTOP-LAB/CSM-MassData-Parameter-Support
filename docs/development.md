@@ -74,6 +74,8 @@ docker run --rm -v "$PWD:/workspace" -w /workspace \
 
 ARM64 使用 `quay.io/pypa/manylinux2014_aarch64`、`CSM_LIB_DIR=linux-arm64`、`CSM_ARCH_TAG=arm64`。
 
+[发布工作流运行 50751485229](https://github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/actions/runs/50751485229) 对提交 `88c23b7` 的 Linux x64 和 ARM64 在上述 manylinux2014 容器构建、运行原生测试并检查 glibc 2.17 符号上限，均通过。
+
 检查 Linux 共享库引用的 `GLIBC_*` 符号版本上限，超过基线时返回非零退出码：
 
 ```bash
@@ -84,6 +86,8 @@ bash scripts/check_linux_runtime_deps.sh \
   addons/MassData-Parameter/lib/linux64/libcsm_massdata.x64.so \
   addons/MassData-Parameter/lib/linux-arm64/libcsm_massdata.arm64.so
 ```
+
+[Core CI 运行 50751514674](https://github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/actions/runs/50751514674) 检查了当时提交的 `linux64`、`linux-arm64` 和 `nilinuxrt64` 库，最高符号版本均为 `GLIBC_2.17`。桌面 x64 和 ARM64 库直接依赖 `libm.so.6`、`libpthread.so.0` 和 `libc.so.6`；NI Linux RT x64 库直接依赖 `libpthread.so.0` 和 `libc.so.6`。两个 x64 库均在 glibc 2.17 容器通过立即符号解析和加载。此检查不验证 ARM64 或 NI Linux RT 设备上的实际运行；NI Linux RT 已提交库为较早产物，不代表本次源码构建。
 
 ## 手动交叉编译
 
