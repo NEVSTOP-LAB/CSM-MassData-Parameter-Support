@@ -801,6 +801,17 @@ static int test_simulated_numeric_types(void)
                 CHECK(output[4u + sample * cases[index].width + byte] == 0);
             CHECK(output[4u + (sample + 1u) * cases[index].width - 1u] == 1u + 2u * sample);
         }
+        snprintf(argument, sizeof(argument), "<MassData>Sim:Pulse;DT:%s;Cnt:3;Per:2;Hi:1",
+                 cases[index].type);
+        CHECK(CSM_MassDataResolveArgument(argument, &size, NULL) == CSM_MASSDATA_OK);
+        CHECK(size == 4u + 3u * cases[index].width);
+        CHECK(CSM_ConvertArgumentToMassData(argument, output, size, &size) == CSM_MASSDATA_OK);
+        CHECK(output[0] == 0 && output[1] == 0 && output[2] == 0 && output[3] == 3);
+        for (sample = 0; sample < 3u; ++sample) {
+            for (byte = 0; byte + 1u < cases[index].width; ++byte)
+                CHECK(output[4u + sample * cases[index].width + byte] == 0);
+            CHECK(output[4u + (sample + 1u) * cases[index].width - 1u] == (sample % 2u == 0u));
+        }
     }
     CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Ramp;DT:1D SGL;Start:1;Step:2;Cnt:3",
                                         output, sizeof(output), &size) == CSM_MASSDATA_OK);
@@ -906,6 +917,26 @@ static int test_simulated_values(void)
     CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Pulse;DT:1D Boolean;Cnt:6;Per:4;Hi:2",
                                 output, sizeof(output), &size) == CSM_MASSDATA_OK);
     CHECK(size == sizeof(expected_boolean) && memcmp(output, expected_boolean, size) == 0);
+    CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Pulse;DT:1D I32;Cnt:3;Per:2;Hi:1",
+                                        output, sizeof(output), &size) == CSM_MASSDATA_OK);
+    CHECK(size == 16u && memcmp(output, "\0\0\0\3\0\0\0\1\0\0\0\0\0\0\0\1", 16u) == 0);
+    CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Pulse;DT:1D DBL;Cnt:3;Per:2;Hi:1",
+                                        output, sizeof(output), &size) == CSM_MASSDATA_OK);
+    CHECK(size == 28u && memcmp(output, "\0\0\0\3\x3f\xf0\0\0\0\0\0\0"
+                                        "\0\0\0\0\0\0\0\0\x3f\xf0\0\0\0\0\0\0", 28u) == 0);
+    CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Pulse;DT:1D SGL;Cnt:3;Per:2;Hi:1",
+                                        output, sizeof(output), &size) == CSM_MASSDATA_OK);
+    CHECK(size == 16u && memcmp(output, "\0\0\0\3\x3f\x80\0\0\0\0\0\0\x3f\x80\0\0", 16u) == 0);
+    CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Pulse;DT:1D U8;Cnt:3;Per:2;Hi:0",
+                                        output, sizeof(output), &size) == CSM_MASSDATA_OK);
+    CHECK(size == 7u && memcmp(output, "\0\0\0\3\0\0\0", 7u) == 0);
+    CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Pulse;DT:1D U8;Cnt:3;Per:2;Hi:2",
+                                        output, sizeof(output), &size) == CSM_MASSDATA_OK);
+    CHECK(size == 7u && memcmp(output, "\0\0\0\3\1\1\1", 7u) == 0);
+    CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Pulse;DT:Waveform;Cnt:2;Per:2;Hi:1;SR:1000",
+                                        output, sizeof(output), &size) == CSM_MASSDATA_OK);
+    CHECK(size == 73u && memcmp(output + 24u, "\0\0\0\2\x3f\xf0\0\0\0\0\0\0"
+                                               "\0\0\0\0\0\0\0\0", 20u) == 0);
         CHECK(CSM_ConvertArgumentToMassData(sine, output, sizeof(output), &size) == CSM_MASSDATA_OK);
     CHECK(size == 73u);
     CHECK(memcmp(output, "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 16u) == 0);
@@ -936,6 +967,7 @@ static int test_simulated_errors(void)
         "<MassData>Sim:Sine;DT:Waveform;Amp:1e9999", "<MassData>Sim:Sine;DT:Waveform;Cnt:1000001",
         "<MassData>Sim:Sine;DT:Waveform;Cnt:1.5", "<MassData>Sim:Sine;DT:Waveform;Amp:",
         "<MassData>Sim:Pulse;DT:1D Boolean;Period:0", "<MassData>Sim:Pulse;DT:1D Boolean;Per:5;Hi:6",
+        "<MassData>Sim:Pulse;DT:Waveform;SR:0", "<MassData>Sim:Pulse;DT:1D DBL;SR:1000",
         "<MassData>Sim:Pulse;DT:1D Boolean;Freq:1", "<MassData>Sim:Sine;DT:Waveform;"
     };
     size_t index;

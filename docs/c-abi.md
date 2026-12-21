@@ -73,13 +73,13 @@ V2 的解码接口接受以下模拟描述；`DataType` 或其缩写 `DT` 必须
 | `Count` | `Cnt` | `1000` | 点数 |
 | `Start` | `St` | `0` | 斜坡首点 |
 | `Step` | `Inc` | `1` | 斜坡步长 |
-| `Period` | `Per` | `100` | 布尔脉冲周期点数 |
-| `High` | `Hi` | `50` | 每周期 `true` 点数 |
+| `Period` | `Per` | `100` | 脉冲周期点数 |
+| `High` | `Hi` | `50` | 每周期高电平点数 |
 
 - `Sine` 和 `Ramp` 支持 `Waveform` 及所有上述数值数组类型。第 `i` 点分别为 `Offset + Amplitude * sin(Phase + 2*pi*Frequency*i/SampleRate)` 和 `Start + i*Step`。
 - 整数数组的采样值四舍五入，正负半值均远离零；超出目标类型范围时饱和到最小值或最大值。整数斜坡的整数起点和步长按精确整数运算，支持完整 U64/I64 范围；其他数值按二进制双精度计算。
-- `Pulse` 支持 `1D Boolean`。每周期前 `High` 点为 `true`，其余为 `false`；`Period` 和 `High` 是 U32 整数，`Period > 0` 且 `High <= Period`。
-- `SampleRate` 必须大于零且倒数有限。`Ramp` 仅在输出 `Waveform` 时接受该字段；`Pulse` 不接受该字段。
+- `Pulse` 支持 `Waveform`、所有上述数值数组及 `1D Boolean`。每周期前 `High` 点为 `1`（Boolean 为 `true`），其余为 `0`（Boolean 为 `false`）；`Period` 和 `High` 是 U32 整数，`Period > 0` 且 `High <= Period`。
+- `SampleRate` 必须大于零且倒数有限。`Ramp` 和 `Pulse` 仅在输出 `Waveform` 时接受该字段。
 - `Count` 是 `0..1000000` 的整数。`Waveform` 使用零时间戳、`dt = 1/SampleRate`、空错误簇和空属性；数组使用大端长度及大端元素。
 - `CSM_MassDataResolveArgument` 可查询模拟描述所需字节数；`CSM_ConvertArgumentToMassData` 在缓冲不足时返回 `ERR_BUFFER_TOO_SMALL` 和所需大小。缺少类型、重复字段或非法描述返回 `ERR_PARSE`，未知数据类型返回 `ERR_INVALID_ARG`。
 - `CSM_MassDataDataTypeString` 保持原有查找 `DataType:` 的行为；普通缓存引用的解析和存储逻辑不变。

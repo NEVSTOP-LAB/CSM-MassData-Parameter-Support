@@ -224,8 +224,10 @@ static csm_massdata_status_t csm_sim_validate(const csm_sim_config_t *config)
         (config->step.negative != 0 && config->step.negative != 1))
         return CSM_MASSDATA_ERR_INVALID_ARG;
     if (config->mode == CSM_SIM_PULSE) {
-        return config->type == CSM_SIM_BOOLEAN && config->period != 0u &&
-               config->high <= config->period ? CSM_MASSDATA_OK : CSM_MASSDATA_ERR_INVALID_ARG;
+         return config->period != 0u && config->high <= config->period &&
+             (config->type != CSM_SIM_WAVEFORM ||
+              (isfinite(config->sample_rate) && config->sample_rate > 0.0 &&
+               isfinite(1.0 / config->sample_rate))) ? CSM_MASSDATA_OK : CSM_MASSDATA_ERR_INVALID_ARG;
     }
     if (config->type == CSM_SIM_BOOLEAN) return CSM_MASSDATA_ERR_INVALID_ARG;
     if (config->mode == CSM_SIM_SINE) {
@@ -388,6 +390,7 @@ static csm_massdata_status_t csm_sim_parse(const char *argument, const char *req
             return CSM_MASSDATA_ERR_PARSE;
     } else {
         allowed = 1u | (1u << 6) | (1u << 9) | (1u << 10);
+        if (config->type == CSM_SIM_WAVEFORM) allowed |= 1u << 5;
     }
     if ((seen & ~allowed) != 0u) return CSM_MASSDATA_ERR_PARSE;
     return csm_sim_validate(config) == CSM_MASSDATA_OK ? CSM_MASSDATA_OK : CSM_MASSDATA_ERR_PARSE;
@@ -486,12 +489,14 @@ static void csm_sim_generate(const csm_sim_config_t *config, unsigned char *outp
     csm_sim_write_be(output + position, config->count, 4u);
     position += 4u;
     for (index = 0; index < config->count; ++index) {
-        if (config->mode == CSM_SIM_PULSE) {
-            output[position++] = (unsigned char)(index % config->period < config->high);
-        } else {
-            double value = config->mode == CSM_SIM_SINE ?
+        double value = config->mode == CSM_SIM_PULSE ?
+            (double)(index % config->period < config->high) :
+            config->mode == CSM_SIM_SINE ?
                 config->offset + config->amplitude * sin(config->phase + angle_step * index) :
                 config->start.value + (double)index * config->step.value;
+        if (config->type == CSM_SIM_BOOLEAN) {
+            output[position++] = (unsigned char)value;
+        } else {
             if (is_integer) {
                 uint64_t converted = config->mode == CSM_SIM_RAMP &&
                                      config->start.is_integer && config->step.is_integer ?
