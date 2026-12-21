@@ -2957,16 +2957,6 @@ csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
         *data_size_out = 0u;
         return CSM_MASSDATA_OK;
     }
-    if (csm_sim_is_argument(argument)) {
-        csm_sim_config_t config;
-        st = csm_sim_parse(argument, &config);
-        if (st != CSM_MASSDATA_OK) return st;
-        if (data == NULL) return CSM_MASSDATA_ERR_INVALID_ARG;
-        *data_size_out = config.size;
-        if (data_cap < config.size) return CSM_MASSDATA_ERR_BUFFER_TOO_SMALL;
-        csm_sim_generate(&config, (unsigned char *)data);
-        return CSM_MASSDATA_OK;
-    }
     st = csm_internal_parse_argument(argument, &start, &size);
     if (st != CSM_MASSDATA_OK) {
         return st;
@@ -3077,6 +3067,25 @@ csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
     return st;
 }
 
+csm_massdata_status_t CSM_SimulateMassData(const char *argument,
+                                           const char *data_type,
+                                           void *data,
+                                           size_t data_cap,
+                                           size_t *data_size_out)
+{
+    csm_sim_config_t config;
+    csm_massdata_status_t st;
+    if (argument == NULL || data_type == NULL || data_size_out == NULL ||
+        (data == NULL && data_cap != 0u)) return CSM_MASSDATA_ERR_INVALID_ARG;
+    if (!csm_sim_is_argument(argument)) return CSM_MASSDATA_ERR_PARSE;
+    st = csm_sim_parse(argument, data_type, &config);
+    if (st != CSM_MASSDATA_OK) return st;
+    *data_size_out = config.size;
+    if (data_cap < config.size) return CSM_MASSDATA_ERR_BUFFER_TOO_SMALL;
+    csm_sim_generate(&config, (unsigned char *)data);
+    return CSM_MASSDATA_OK;
+}
+
 csm_massdata_status_t CSM_MassDataResolveArgument(const char *argument, size_t *data_size_out)
 {
     uint64_t start;
@@ -3092,13 +3101,6 @@ csm_massdata_status_t CSM_MassDataResolveArgument(const char *argument, size_t *
     }
     if (argument != NULL && argument[0] == '\0') {
         *data_size_out = 0u;
-        return CSM_MASSDATA_OK;
-    }
-    if (csm_sim_is_argument(argument)) {
-        csm_sim_config_t config;
-        st = csm_sim_parse(argument, &config);
-        if (st != CSM_MASSDATA_OK) return st;
-        *data_size_out = config.size;
         return CSM_MASSDATA_OK;
     }
     st = csm_internal_parse_argument(argument, &start, &size);
@@ -3178,21 +3180,6 @@ csm_massdata_status_t CSM_MassDataDataTypeString(const char *argument,
     size_t type_len;
     if (argument == NULL || data_type == NULL || data_type_cap == 0u) {
         return CSM_MASSDATA_ERR_INVALID_ARG;
-    }
-    if (csm_sim_is_argument(argument)) {
-        csm_sim_config_t config;
-        csm_massdata_status_t st = csm_sim_parse(argument, &config);
-        if (st != CSM_MASSDATA_OK) return st;
-        type_start = csm_sim_type_name(config.type);
-        type_len = strlen(type_start);
-        if (type_len >= data_type_cap) return CSM_MASSDATA_ERR_BUFFER_TOO_SMALL;
-        if (argument_dup != NULL) {
-            size_t len = strlen(argument);
-            if (len + 1u > argument_dup_cap) return CSM_MASSDATA_ERR_BUFFER_TOO_SMALL;
-            memmove(argument_dup, argument, len + 1u);
-        }
-        memmove(data_type, type_start, type_len + 1u);
-        return CSM_MASSDATA_OK;
     }
     type_start = strstr(argument, "DataType:");
     if (type_start != NULL) {

@@ -36,6 +36,7 @@ from csm_massdata import (  # noqa: E402  (path manipulation must come first)
     CSM_ConvertMassDataToArgumentWithDataType,
     CSM_MassDataDataTypeString,
     CSM_MassDataParameterStatus,
+    CSM_SimulateMassData,
     CsmMassDataStatus,
     _status,
 )
@@ -135,17 +136,20 @@ class CsmMassDataTests(unittest.TestCase):
         self.assertEqual(restored, source)
 
     def test_simulated_data(self) -> None:
-        argument = "<MassData>Sim:Sine;DT:1D DBL;Amp:2;freq:250;SR:1000;Cnt:4"
+        argument = "<MassData>Sim:Sine;Amp:2;freq:250;SR:1000;Cnt:4"
         before = CSM_MassDataParameterStatus()
-        status, data = CSM_ConvertArgumentToMassData(argument)
+        status, data = CSM_SimulateMassData(argument, "1D DBL")
         self.assertEqual(status, CsmMassDataStatus.OK)
         self.assertEqual(struct.unpack_from(">I", data)[0], 4)
         for actual, expected in zip(struct.unpack_from(">4d", data, 4), (0, 2, 0, -2)):
             self.assertAlmostEqual(actual, expected)
-        self.assertEqual(CSM_MassDataDataTypeString(argument),
-                         (CsmMassDataStatus.OK, argument, "1D DBL"))
+        status, waveform = CSM_SimulateMassData(argument, "Waveform")
+        self.assertEqual((status, len(waveform)), (CsmMassDataStatus.OK, 89))
+        self.assertEqual(CSM_SimulateMassData(argument, "1D I32")[0],
+                         CsmMassDataStatus.ERR_PARSE)
+        self.assertEqual(CSM_ConvertArgumentToMassData(argument)[0], CsmMassDataStatus.ERR_PARSE)
         self.assertEqual(CSM_MassDataParameterStatus(), before)
-        status, data = CSM_ConvertArgumentToMassData("<MassData>Sim:Sine;Cnt:0")
+        status, data = CSM_SimulateMassData("<MassData>Sim:Sine;Cnt:0", "Waveform")
         self.assertEqual((status, len(data)), (CsmMassDataStatus.OK, 57))
         self.assertEqual(struct.unpack_from(">dI", data, 16), (0.001, 0))
 

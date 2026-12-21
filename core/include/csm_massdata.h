@@ -13,10 +13,10 @@ extern "C" {
  * - 所有导出函数均可从同一进程的任意线程并发调用。
  * - 输入与输出缓冲区归调用者所有，并发调用不得共享同一缓冲区。
  * - 读取可并行；写入和容量调整独占执行；并发调用结果与某个串行执行顺序一致。
- * - 进程退出期间新的调用返回 CSM_MASSDATA_ERR_IO。
+ * - 进程退出期间访问共享区域的新调用返回 CSM_MASSDATA_ERR_IO。
  * - POSIX fork() 出的子进程在首次调用时重新附加到同一区域。
- * - V2 支持 <MassData>Sim: 参数，模拟数据直接写入调用者缓冲区，不访问共享缓存。
- * - 解析、长度查询和类型提取的具体约定见 docs/c-abi.md。
+ * - CSM_SimulateMassData 按传入的数据类型生成数据，不访问共享缓存。
+ * - 模拟参数与长度查询的具体约定见 docs/c-abi.md。
  */
 
 #if defined(_WIN32)
@@ -73,6 +73,12 @@ CSM_MASSDATA_API csm_massdata_status_t CSM_ConvertArgumentToMassData(const char 
                                                                       void *data,
                                                                       size_t data_cap,
                                                                       size_t *data_size_out);
+
+CSM_MASSDATA_API csm_massdata_status_t CSM_SimulateMassData(const char *argument,
+                                                            const char *data_type,
+                                                            void *data,
+                                                            size_t data_cap,
+                                                            size_t *data_size_out);
 
 CSM_MASSDATA_API csm_massdata_status_t CSM_MassDataResolveArgument(const char *argument,
                                                                    size_t *data_size_out);

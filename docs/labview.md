@@ -13,7 +13,7 @@
 - `CSM - MassData Data Type String.vi`：从参数中解析 `DataType:` 字段。
 - `CSM - MassData Parameter Status.vi`：调用 `CSM_MassDataParameterStatus`，输出 `Active Read Operation`、`Active Write Operation` 和 `Cache Size`。
 
-共享核心 V2 可解析 `<MassData>Sim:` 模拟参数并直接生成扁平化数据；生成的数据可通过现有编码接口写成普通缓存引用。LabVIEW V2 解码 VI 直接读取模拟参数的行为尚未实测，普通引用仍使用现有格式和解码接口。V1 FGV 不实现模拟功能。核心支持的类型、字段、默认值与限制见 [c-abi.md](c-abi.md#模拟参数)。
+共享核心 V2 的 `CSM_SimulateMassData` 接收模拟描述和数据类型，直接生成扁平化数据，不访问共享缓存。LabVIEW 调用方可从 prototype 获取数据类型，再将类型和模拟描述传入该函数；现有解码 VIM 尚未接入此调用。普通引用继续使用现有格式和解码接口，V1 FGV 不实现模拟功能。类型、字段与默认值见 [c-abi.md](c-abi.md#模拟参数)。
 
 共享核心通过 `addons/MassData-Parameter/lib/<平台>/` 中与进程位数匹配的动态库加载，Windows 文件名为 `csm_massdata.x86.dll` 或 `csm_massdata.x64.dll`，Linux 文件名为 `libcsm_massdata.x64.so` 或 `libcsm_massdata.arm64.so`，接口约定见 [c-abi.md](c-abi.md)。状态记录的 `Start`、`Size`、`Total` 为 I32；`Active Read Operation` 与 `Active Write Operation` 对应核心的读写操作记录。
 

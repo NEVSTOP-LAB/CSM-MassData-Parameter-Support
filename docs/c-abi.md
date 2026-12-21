@@ -39,6 +39,7 @@
 - `CSM_ConvertMassDataToArgument`、`CSM_ConvertMassDataToArgumentWithDataType`：先验证参数字符串输出容量，再写入字节并生成 `<MassData>Start:<N>;Size:<N>[;DataType:<T>]`。输出容量不足时不提交写入。
 - `CSM_MassDataResolveArgument`：解析参数并确认当前数据范围有效，返回所需字节数，不复制数据。
 - `CSM_ConvertArgumentToMassData`：复制参数位置的数据。空参数返回零字节；缓冲不足时在复制前返回所需大小。调用返回后，内存由调用者持有。
+- `CSM_SimulateMassData(argument, data_type, data, data_cap, data_size_out)`：按模拟描述和显式数据类型直接生成扁平化数据，不访问共享缓存。
 - `CSM_MassDataDataTypeString`：查找 `DataType:` 后、下一个分号前的类型标签；非空 `argument_dup` 接收输入副本。
 - `CSM_MassDataParameterStatus`：返回本进程最近一次成功读、区域最近一次成功写和当前容量。
 - `CSM_MassDataGetArenaInfo`：返回容量、当前数据代、写游标、最早有效游标和区域实例标识，用于部署诊断和测试。
@@ -50,20 +51,19 @@
 
 ## 模拟参数
 
-V2 的读取和长度查询支持以下格式。模拟参数直接生成 LabVIEW 扁平化数据，不写入或读取共享缓存，不改变缓存状态；V1 FGV 不支持此格式。输出缓冲区仍由调用者提供，模拟数据与其他核心调用可以并发执行。生成真实缓存引用时，将结果传入现有编码接口。
+V2 的独立模拟接口接收以下描述，并由调用方通过 `data_type` 单独指定输出类型。LabVIEW 调用方可从 prototype 获取类型后传入；描述中不包含 `DataType` 或 `DT`。模拟接口直接生成 LabVIEW 扁平化数据，不读写共享缓存或改变缓存状态；V1 FGV 不支持模拟功能。输出缓冲区由调用者提供，模拟生成与其他核心调用可以并发执行。
 
 ```text
 <MassData>Sim:Sine
-<MassData>Sim:Sine;DT:1D DBL;Amp:2;freq:5
-<MassData>Sim:Ramp;DT:1D I32;Start:0;Inc:1;Cnt:1000
-<MassData>Sim:Pulse;DT:1D Boolean;Per:100;Hi:50
+<MassData>Sim:Sine;Amp:2;freq:5
+<MassData>Sim:Ramp;Start:0;Inc:1;Cnt:1000
+<MassData>Sim:Pulse;Per:100;Hi:50
 ```
 
-`Sim` 的值可为 `Sine`、`Ramp`、`Pulse`。字段顺序不限，标签及值中的类型名不区分大小写，允许字段两侧空格或制表符；只接受下表列出的完整名称或缩写。所有字段可省略，使用对应默认值。`DataType` 和 `DT` 等重复字段报错，未知或不适用的字段也报错。数值使用点作为小数分隔符，支持十进制和科学记数法，不接受非有限值或超出可表示范围的数值。
+`Sim` 的值可为 `Sine`、`Ramp`、`Pulse`。`data_type` 必须显式指定为 `Waveform`、`1D DBL`、`1D I32` 或 `1D Boolean`，大小写不敏感。字段顺序不限，标签不区分大小写，允许字段两侧空格或制表符；只接受下表列出的完整名称或缩写。所有字段可省略，使用对应默认值。重复字段、`DataType`、`DT`、未知或不适用的字段均报错。数值使用点作为小数分隔符，支持十进制和科学记数法，不接受非有限值或超出可表示范围的数值。
 
 | 字段 | 缩写 | 默认值 | 含义 |
 | --- | --- | --- | --- |
-| `DataType` | `DT` | `Sine`、`Ramp` 为 `Waveform`；`Pulse` 为 `1D Boolean` | 输出类型 |
 | `Amplitude` | `Amp` | `1` | 正弦波幅值 |
 | `Frequency` | `Freq` | `10` | 正弦波频率，Hz |
 | `Phase` | `Ph` | `0` | 正弦波初相位，弧度 |
@@ -80,7 +80,8 @@ V2 的读取和长度查询支持以下格式。模拟参数直接生成 LabVIEW
 - `Pulse` 支持 `1D Boolean`。每周期前 `High` 点为 `true`，其余为 `false`；`Period` 和 `High` 是 U32 整数，`Period > 0` 且 `High <= Period`。
 - `SampleRate` 必须大于零且倒数有限。`Ramp` 仅在输出 `Waveform` 时接受该字段；`Pulse` 不接受该字段。
 - `Count` 是 `0..1000000` 的整数。`Waveform` 使用零时间戳、`dt = 1/SampleRate`、空错误簇和空属性；数组使用大端长度及大端元素。
-- `CSM_MassDataResolveArgument` 校验模拟参数并返回输出字节数；`CSM_ConvertArgumentToMassData` 在容量不足时返回所需字节数；`CSM_MassDataDataTypeString` 返回规范的类型名，包括省略 `DataType` 时的默认类型。非法模拟参数返回 `ERR_PARSE`。
+- `CSM_SimulateMassData` 在 `data = NULL`、`data_cap = 0` 时返回 `ERR_BUFFER_TOO_SMALL` 并写入所需字节数；提供足够缓冲区后再次调用即可生成数据。非法描述或不支持的模式与类型组合返回 `ERR_PARSE`，空指针或未知类型返回 `ERR_INVALID_ARG`。
+- `CSM_MassDataResolveArgument`、`CSM_ConvertArgumentToMassData` 和 `CSM_MassDataDataTypeString` 保持普通缓存引用的原有行为，不负责模拟生成。
 - 若通过 CSM 消息传递，必须保证分号等分隔符经过现有参数转义规则处理后，完整描述能够到达解码入口。
 
 ## 参数和失效
@@ -111,8 +112,8 @@ V2 的读取和长度查询支持以下格式。模拟参数直接生成 LabVIEW
 - 所有导出函数均可从同一进程的任意线程并发调用。
 - 输入与输出缓冲区归调用者所有；并发调用不得共享同一输入或输出缓冲区。
 - 读取之间可并行；写入与容量调整独占执行；并发调用的结果与某个串行执行顺序一致，参数覆盖与失效规则不因并发改变。
-- `CSM_MassDataDataTypeString` 与 `CSM_MassDataGetAbiVersion` 只访问调用方参数或常量，不访问共享状态。
-- 进程退出期间核心不再接受新调用，新调用返回 `ERR_IO`；退出清理等待已进入的调用结束。
+- `CSM_MassDataDataTypeString`、`CSM_MassDataGetAbiVersion` 和 `CSM_SimulateMassData` 不访问共享状态。
+- 进程退出期间访问共享区域的新调用返回 `ERR_IO`；退出清理等待已进入共享区域的调用结束。
 - POSIX `fork()` 在已进入的调用结束后执行；子进程首次调用时重新附加到同一区域。
 
 ## 线程与进程

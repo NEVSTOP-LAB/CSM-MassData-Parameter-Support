@@ -109,7 +109,8 @@ static const char *csm_sim_type_name(csm_sim_type_t type)
     return names[(int)type];
 }
 
-static csm_massdata_status_t csm_sim_parse(const char *argument, csm_sim_config_t *config)
+static csm_massdata_status_t csm_sim_parse(const char *argument, const char *requested_type,
+                                          csm_sim_config_t *config)
 {
     const char *begin = argument + sizeof(CSM_SIM_PREFIX) - 1u;
     const char *end = strchr(begin, ';');
@@ -124,7 +125,16 @@ static csm_massdata_status_t csm_sim_parse(const char *argument, csm_sim_config_
     else if (csm_sim_equal(begin, (size_t)(mode_end - begin), "Ramp")) config->mode = CSM_SIM_RAMP;
     else if (csm_sim_equal(begin, (size_t)(mode_end - begin), "Pulse")) config->mode = CSM_SIM_PULSE;
     else return CSM_MASSDATA_ERR_PARSE;
-    config->type = config->mode == CSM_SIM_PULSE ? CSM_SIM_BOOLEAN : CSM_SIM_WAVEFORM;
+    if (requested_type != NULL) {
+        int type;
+        size_t length = strlen(requested_type);
+        for (type = 0; type <= (int)CSM_SIM_BOOLEAN; ++type) {
+            if (csm_sim_equal(requested_type, length, csm_sim_type_name((csm_sim_type_t)type)))
+                break;
+        }
+        if (type > (int)CSM_SIM_BOOLEAN) return CSM_MASSDATA_ERR_INVALID_ARG;
+        config->type = (csm_sim_type_t)type;
+    } else return CSM_MASSDATA_ERR_INVALID_ARG;
     config->amplitude = 1.0;
     config->frequency = 10.0;
     config->sample_rate = 1000.0;
@@ -153,14 +163,7 @@ static csm_massdata_status_t csm_sim_parse(const char *argument, csm_sim_config_
         if (tag < 0 || (seen & (1u << tag)) != 0u) return CSM_MASSDATA_ERR_PARSE;
         seen |= 1u << tag;
         if (tag == 0) {
-            int type;
-            for (type = 0; type <= (int)CSM_SIM_BOOLEAN; ++type) {
-                if (csm_sim_equal(value_begin, (size_t)(value_end - value_begin),
-                                  csm_sim_type_name((csm_sim_type_t)type))) break;
-            }
-            if (type > (int)CSM_SIM_BOOLEAN) return CSM_MASSDATA_ERR_PARSE;
-            config->type = (csm_sim_type_t)type;
-            continue;
+            return CSM_MASSDATA_ERR_PARSE;
         }
         if (!csm_sim_number(value_begin, value_end, &number)) return CSM_MASSDATA_ERR_PARSE;
         switch (tag) {
