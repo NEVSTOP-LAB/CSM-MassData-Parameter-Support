@@ -109,3 +109,55 @@ MassData 也可以在非CSM框架中使用。本范例用于展示如何在非CS
     - step3.1: 在 API: Update Waveform 分支中，将收到的参数使用 CSM - Convert Argument to MassData.vim 将MassData 参数转换为原始数据并显示。
     - step3.3: (Optional) 其他分支和 template 一致，没有修改。
 - step4: 程序退出过程中，使用 CSM - Wait and Send Message for Reply.vi 发送同步消息“Macro: Exit” 给 CSM 模块，使CSM模块退出。
+## 模拟MassData (5. Simulate MassData.vi)
+
+### Overview
+
+共享核心 V2 支持通过 `<MassData>Sim:` 描述直接生成模拟数据，用于演示、测试和验证 MassData 参数传递。模拟数据不写入共享缓存，也不更新缓存读写状态。
+
+### Introduction
+
+模拟描述由 `Sim:<模式>` 和具名 `Tag:Value` 字段组成。`Sim` 的值支持 `Sine`、`Ramp`、`Pulse`、`Triangle`、`Square`、`Sawtooth`、`Noise`。
+
+```text
+<MassData>Sim:Sine;DataType:Waveform
+<MassData>Sim:Sine;DT:1D DBL;Amp:2;Freq:5
+<MassData>Sim:Ramp;DT:1D I32;Start:0;Inc:1;Cnt:1000
+<MassData>Sim:Pulse;DT:1D Boolean;Per:100;Hi:50
+<MassData>Sim:Noise;DT:1D DBL;Amp:2;Seed:7
+```
+
+`DataType`（缩写 `DT`）必填，可选择 `Waveform`、`1D Double Float`（或 `1D DBL`）、`1D SGL`、`1D I8/I16/I32/I64`、`1D U8/U16/U32/U64`、`1D Boolean`，大小写不敏感。
+
+| 字段 | 缩写 | 默认值 | 含义 |
+| --- | --- | --- | --- |
+| `DataType` | `DT` | 必填 | 目标数据类型 |
+| `Amplitude` | `Amp` | `1` | 周期波或噪声幅值 |
+| `Frequency` | `Freq` | `10` | 周期波频率，Hz |
+| `Phase` | `Ph` | `0` | 周期波初相位，弧度 |
+| `Offset` | `Off` | `0` | 周期波或噪声偏移 |
+| `SampleRate` | `SR` | `1000` | 采样率，Hz |
+| `Count` | `Cnt` | `1000` | 点数 |
+| `Start` | `St` | `0` | 斜坡首点 |
+| `Step` | `Inc` | `1` | 斜坡步长 |
+| `Period` | `Per` | `100` | 脉冲周期点数 |
+| `High` | `Hi` | `50` | 每周期高电平点数 |
+| `Seed` | `Sd` | `1` | 噪声种子，U32 整数 |
+
+### 规则与限制
+
+- 字段顺序不限，标签不区分大小写，忽略字段两侧空白；只接受上表中的完整名称或缩写。
+- 除 `DataType` 外的字段均可省略并使用默认值。重复的 `DataType` / `DT` 以第一次出现的值为准；其他重复、未知或当前模式不适用的字段报错。
+- `Sine`、`Ramp`、`Triangle`、`Square`、`Sawtooth`、`Noise` 支持 `Waveform` 与上述数值数组类型；`Pulse` 还支持 `1D Boolean`。不支持的组合报错。
+- `Sine` 的第 `i` 点为 `Offset + Amplitude * sin(Phase + 2*pi*Frequency*i/SampleRate)`；`Ramp` 的第 `i` 点为 `Start + i*Step`；`Noise` 使用确定性的 `Seed` 伪随机序列，相同参数生成相同数据，且不接受 `Frequency` / `Phase`。
+- `Pulse` 每周期前 `High` 点为高电平，要求 `Period > 0` 且 `High <= Period`。
+- 整数数组四舍五入（半值远离零），超出目标类型范围时饱和。`Count` 为 `0..1000000` 的整数；`SampleRate` 必须大于零且倒数有限；`Ramp`、`Pulse`、`Noise` 仅在输出 `Waveform` 时接受 `SampleRate`。
+- `Waveform` 使用零时间戳，`dt = 1/SampleRate`。数值使用 `.` 作为小数点并支持科学记数法，不接受非有限值。
+- 在 CSM 消息中传递模拟描述时，需按现有参数转义规则处理分号等分隔符，确保完整描述到达解码入口。
+
+### 与缓存引用的区别
+
+- 普通 `<MassData>Start:<N>;Size:<N>` 引用共享缓存中已由编码 VI 写入的数据，可以不带 `DataType`。
+- 模拟描述按字段直接生成数据，不写入共享缓存，也不更新缓存读写状态；读取结果仅取决于描述和输出类型，同一描述可被多个接收者重复使用。
+- 模拟功能仅由共享核心 V2 解码接口实现，旧 FGV 分支不支持。
+- `CSM_MassDataResolveArgument` 可在分配缓冲区前查询模拟描述所需字节数，成功时同时返回模拟标志。完整字段规则与示例见 `docs/c-abi.md` 的模拟参数章节。
