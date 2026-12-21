@@ -240,11 +240,13 @@ static void csm_internal_local_state_notify_all(void)
 
 static void csm_internal_local_read_lock(void)
 {
-    csm_internal_local_state_lock();
-    while (csm_internal_atomic_load_u32(&g_local_writer_pending) != 0u) {
-        csm_internal_local_state_wait();
+    if (csm_internal_atomic_load_u32(&g_local_writer_pending) != 0u) {
+        csm_internal_local_state_lock();
+        while (csm_internal_atomic_load_u32(&g_local_writer_pending) != 0u) {
+            csm_internal_local_state_wait();
+        }
+        csm_internal_local_state_unlock();
     }
-    csm_internal_local_state_unlock();
 #if defined(_WIN32)
     AcquireSRWLockShared(&g_local_lock);
 #else
