@@ -37,9 +37,9 @@
 
 - `CSM_ConfigMassDataParameterCacheSize(size, reset)`：在独占锁内配置容量。`reset` 为 0 时，容量与当前值相同则不切换数据区；容量不同则替换数据区并从旧写游标 + 1 继续。`reset` 非 0 时即使容量相同也重建数据区，写游标、最早有效游标和最近读写状态归零。成功配置后本进程最近读状态归零；旧参数不检测数据区替换；失败时保留原数据区。
 - `CSM_ConvertMassDataToArgument`、`CSM_ConvertMassDataToArgumentWithDataType`：先验证参数字符串输出容量，再写入字节并生成 `<MassData>Start:<N>;Size:<N>[;DataType:<T>]`。输出容量不足时不提交写入。
-- `CSM_MassDataResolveArgument`：解析参数并确认当前数据范围有效，返回所需字节数，不复制数据。
-- `CSM_ConvertArgumentToMassData`：复制参数位置的数据。空参数返回零字节；缓冲不足时在复制前返回所需大小。调用返回后，内存由调用者持有。
-- `CSM_SimulateMassData(argument, data_type, data, data_cap, data_size_out)`：按模拟描述和显式数据类型直接生成扁平化数据，不访问共享缓存。
+- `CSM_MassDataResolveArgument`：验证普通缓存引用或模拟描述，返回所需字节数，不复制或生成数据。
+- `CSM_ConvertArgumentToMassData`：复制缓存引用的数据，或解析模拟描述并生成数据。空参数返回零字节；缓冲不足时在写入前返回所需大小。调用返回后，内存由调用者持有。
+- `CSM_SimulateMassData(parameters, data, data_cap, data_size_out)`：根据已解析的结构化参数生成扁平化数据，不解析 CSM 参数字符串，也不访问共享缓存。
 - `CSM_MassDataDataTypeString`：查找 `DataType:` 后、下一个分号前的类型标签；非空 `argument_dup` 接收输入副本。
 - `CSM_MassDataParameterStatus`：返回本进程最近一次成功读、区域最近一次成功写和当前容量。
 - `CSM_MassDataGetArenaInfo`：返回容量、当前数据代、写游标、最早有效游标和区域实例标识，用于部署诊断和测试。
@@ -51,19 +51,20 @@
 
 ## 模拟参数
 
-V2 的独立模拟接口接收以下描述，并由调用方通过 `data_type` 单独指定输出类型。LabVIEW 调用方可从 prototype 获取类型后传入；描述中不包含 `DataType` 或 `DT`。模拟接口直接生成 LabVIEW 扁平化数据，不读写共享缓存或改变缓存状态；V1 FGV 不支持模拟功能。输出缓冲区由调用者提供，模拟生成与其他核心调用可以并发执行。
+V2 的解码接口接受以下模拟描述；`DataType` 或其缩写 `DT` 必须存在。LabVIEW 调用方可从 prototype 获取类型后写入描述。解码入口解析描述并调用模拟函数，直接生成 LabVIEW 扁平化数据，不读写共享缓存或改变缓存状态；V1 FGV 不支持模拟功能。输出缓冲区由调用者提供，模拟生成与其他核心调用可以并发执行。普通缓存引用不要求 `DataType`。
 
 ```text
-<MassData>Sim:Sine
-<MassData>Sim:Sine;Amp:2;freq:5
-<MassData>Sim:Ramp;Start:0;Inc:1;Cnt:1000
-<MassData>Sim:Pulse;Per:100;Hi:50
+<MassData>Sim:Sine;DataType:Waveform
+<MassData>Sim:Sine;DT:1D DBL;Amp:2;freq:5
+<MassData>Sim:Ramp;DT:1D I32;Start:0;Inc:1;Cnt:1000
+<MassData>Sim:Pulse;DT:1D Boolean;Per:100;Hi:50
 ```
 
-`Sim` 的值可为 `Sine`、`Ramp`、`Pulse`。`data_type` 必须显式指定为 `Waveform`、`1D DBL`、`1D I32` 或 `1D Boolean`，大小写不敏感。字段顺序不限，标签不区分大小写，允许字段两侧空格或制表符；只接受下表列出的完整名称或缩写。所有字段可省略，使用对应默认值。重复字段、`DataType`、`DT`、未知或不适用的字段均报错。数值使用点作为小数分隔符，支持十进制和科学记数法，不接受非有限值或超出可表示范围的数值。
+`Sim` 的值可为 `Sine`、`Ramp`、`Pulse`。`DataType` 可为 `Waveform`、`1D DBL`、`1D SGL`、`1D I8/I16/I32/I64`、`1D U8/U16/U32/U64` 或 `1D Boolean`，大小写不敏感。字段顺序不限，标签不区分大小写，允许字段两侧空格或制表符；只接受下表列出的完整名称或缩写。除 `DataType` 外的字段可省略，使用对应默认值。重复、未知或不适用的字段报错。数值使用点作为小数分隔符，支持十进制和科学记数法，不接受非有限值或超出浮点表示范围的数值。
 
 | 字段 | 缩写 | 默认值 | 含义 |
 | --- | --- | --- | --- |
+| `DataType` | `DT` | 必填 | 目标数据类型 |
 | `Amplitude` | `Amp` | `1` | 正弦波幅值 |
 | `Frequency` | `Freq` | `10` | 正弦波频率，Hz |
 | `Phase` | `Ph` | `0` | 正弦波初相位，弧度 |
@@ -75,14 +76,34 @@ V2 的独立模拟接口接收以下描述，并由调用方通过 `data_type` �
 | `Period` | `Per` | `100` | 布尔脉冲周期点数 |
 | `High` | `Hi` | `50` | 每周期 `true` 点数 |
 
-- `Sine` 支持 `Waveform` 和 `1D DBL`。第 `i` 点为 `Offset + Amplitude * sin(Phase + 2*pi*Frequency*i/SampleRate)`；幅值和频率允许为负数。
-- `Ramp` 支持 `Waveform`、`1D DBL` 和 `1D I32`。第 `i` 点为 `Start + i*Step`。`1D I32` 的起点、步长和全部结果必须是 I32 整数。
+- `Sine` 和 `Ramp` 支持 `Waveform` 及所有上述数值数组类型。第 `i` 点分别为 `Offset + Amplitude * sin(Phase + 2*pi*Frequency*i/SampleRate)` 和 `Start + i*Step`。
+- 整数数组的采样值四舍五入，正负半值均远离零；超出目标类型范围时饱和到最小值或最大值。整数斜坡的整数起点和步长按精确整数运算，支持完整 U64/I64 范围；其他数值按二进制双精度计算。
 - `Pulse` 支持 `1D Boolean`。每周期前 `High` 点为 `true`，其余为 `false`；`Period` 和 `High` 是 U32 整数，`Period > 0` 且 `High <= Period`。
 - `SampleRate` 必须大于零且倒数有限。`Ramp` 仅在输出 `Waveform` 时接受该字段；`Pulse` 不接受该字段。
 - `Count` 是 `0..1000000` 的整数。`Waveform` 使用零时间戳、`dt = 1/SampleRate`、空错误簇和空属性；数组使用大端长度及大端元素。
-- `CSM_SimulateMassData` 在 `data = NULL`、`data_cap = 0` 时返回 `ERR_BUFFER_TOO_SMALL` 并写入所需字节数；提供足够缓冲区后再次调用即可生成数据。非法描述或不支持的模式与类型组合返回 `ERR_PARSE`，空指针或未知类型返回 `ERR_INVALID_ARG`。
-- `CSM_MassDataResolveArgument`、`CSM_ConvertArgumentToMassData` 和 `CSM_MassDataDataTypeString` 保持普通缓存引用的原有行为，不负责模拟生成。
+- `CSM_MassDataResolveArgument` 可查询模拟描述所需字节数；`CSM_ConvertArgumentToMassData` 在缓冲不足时返回 `ERR_BUFFER_TOO_SMALL` 和所需大小。缺少类型、重复字段或非法描述返回 `ERR_PARSE`，未知数据类型返回 `ERR_INVALID_ARG`。
+- `CSM_SimulateMassData` 接收 `csm_massdata_sim_parameters_t`，不解析描述。调用方须初始化全部字段并提供适用的模式、类型、采样率和点数；`start`、`step` 的 `value` 是双精度值。整数输出需要精确整数时，两者的 `is_integer` 均设为 1，分别以 `magnitude` 和 `negative` 表示绝对值和符号；否则按 `value` 计算。`is_integer` 和 `negative` 只能为 0 或 1。
+- `CSM_SimulateMassData` 在 `data = NULL`、`data_cap = 0` 时返回 `ERR_BUFFER_TOO_SMALL` 并写入所需字节数；提供足够缓冲区后再次调用即可生成数据。参数无效返回 `ERR_INVALID_ARG`。
+- `CSM_MassDataDataTypeString` 保持原有查找 `DataType:` 的行为；普通缓存引用的解析和存储逻辑不变。
 - 若通过 CSM 消息传递，必须保证分号等分隔符经过现有参数转义规则处理后，完整描述能够到达解码入口。
+
+直接调用模拟函数时，结构体可零初始化，再设置所需字段：
+
+```c
+csm_massdata_sim_parameters_t parameters = {0};
+size_t required = 0;
+csm_massdata_status_t status;
+
+parameters.mode = CSM_SIM_SINE;
+parameters.type = CSM_SIM_DBL;
+parameters.amplitude = 1.0;
+parameters.frequency = 10.0;
+parameters.sample_rate = 1000.0;
+parameters.count = 1000;
+status = CSM_SimulateMassData(&parameters, NULL, 0, &required);
+```
+
+模式常量为 `CSM_SIM_SINE`、`CSM_SIM_RAMP`、`CSM_SIM_PULSE`；类型常量为 `CSM_SIM_WAVEFORM`、`CSM_SIM_DBL`、`CSM_SIM_SGL`、`CSM_SIM_I8/I16/I32/I64`、`CSM_SIM_U8/U16/U32/U64`、`CSM_SIM_BOOLEAN`。直接调用不使用描述中的默认值；未设置的字段保持结构体初始化值。
 
 ## 参数和失效
 

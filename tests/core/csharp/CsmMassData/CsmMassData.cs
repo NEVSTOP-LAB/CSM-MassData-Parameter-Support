@@ -178,14 +178,6 @@ public static class CsmMassData
         out nuint dataSize);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern unsafe int CSM_SimulateMassData(
-        byte* argument,
-        byte* dataType,
-        byte* data,
-        nuint dataCap,
-        out nuint dataSize);
-
-    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern unsafe int CSM_MassDataResolveArgument(
         byte* argument,
         out nuint dataSize);
@@ -264,7 +256,19 @@ public static class CsmMassData
         }
 
         byte[] text = Encoding.UTF8.GetBytes(argument + "\0");
-        ulong parsedSize = ParseArgumentSize(argument);
+        ulong parsedSize;
+        if (argument.StartsWith("<MassData>Sim:", StringComparison.Ordinal))
+        {
+            fixed (byte* textPtr = text)
+            {
+                ThrowIfError(CSM_MassDataResolveArgument(textPtr, out nuint resolvedSize));
+                parsedSize = (ulong)resolvedSize;
+            }
+        }
+        else
+        {
+            parsedSize = ParseArgumentSize(argument);
+        }
         if (parsedSize > MaxCacheSize)
         {
             throw new CsmMassDataException(
@@ -323,44 +327,6 @@ public static class CsmMassData
         throw new CsmMassDataException(
             CsmMassDataStatus.BufferTooSmall,
             "共享数据大小在读取期间持续变化。");
-    }
-
-    public static unsafe byte[] SimulateMassData(string argument, string dataType)
-    {
-        if (argument is null || dataType is null)
-        {
-            throw new CsmMassDataException(CsmMassDataStatus.InvalidArgument, "参数不能为 null。");
-        }
-        if (argument.IndexOf('\0') >= 0 || dataType.IndexOf('\0') >= 0)
-        {
-            throw new CsmMassDataException(CsmMassDataStatus.ParseError, "参数包含 NUL 字符。");
-        }
-        EnsureAbiVersion();
-        byte[] text = Encoding.UTF8.GetBytes(argument + "\0");
-        byte[] type = Encoding.UTF8.GetBytes(dataType + "\0");
-        fixed (byte* textPtr = text)
-        fixed (byte* typePtr = type)
-        {
-            int status = CSM_SimulateMassData(textPtr, typePtr, null, 0, out nuint size);
-            if (status != (int)CsmMassDataStatus.BufferTooSmall)
-            {
-                ThrowIfError(status);
-            }
-            if (size > (nuint)Array.MaxLength)
-            {
-                throw new CsmMassDataException(CsmMassDataStatus.ParseError, "模拟数据过大。");
-            }
-            byte[] result = new byte[(int)size];
-            fixed (byte* resultPtr = result)
-            {
-                ThrowIfError(CSM_SimulateMassData(textPtr, typePtr, resultPtr, size, out nuint copied));
-                if (copied != size)
-                {
-                    throw new CsmMassDataException(CsmMassDataStatus.IoError, "模拟数据长度不匹配。");
-                }
-            }
-            return result;
-        }
     }
 
     public static string MassDataDataTypeString(string argument)

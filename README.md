@@ -101,10 +101,11 @@ Prebuilt shared core libraries and minimum platform requirements:
 2. Pass these arguments between CSM modules via CSM's parameter passing mechanism
 3. Use decoding VIs at the receiving end to retrieve the original data
 
-The shared core v2 `CSM_SimulateMassData` API accepts a simulation description
-such as `<MassData>Sim:Sine;Amp:2;Freq:5` and a separate data type, without
-accessing the shared cache. LabVIEW callers can obtain the type from a prototype;
-the existing decoding VI does not yet call this API. The legacy FGV does not
+The shared core v2 decoder accepts simulation descriptions such as
+`<MassData>Sim:Sine;DataType:1D DBL;Amp:2;Freq:5` without accessing the shared
+cache. The simulation API also accepts structured parameters directly. LabVIEW
+callers can obtain the type from a prototype; the decoding VI's handling of
+simulation descriptions has not yet been verified. The legacy FGV does not
 implement simulation.
 See [simulation parameters](docs/c-abi.md#模拟参数) for types and defaults.
 

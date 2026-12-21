@@ -142,15 +142,6 @@ _lib.CSM_ConvertArgumentToMassData.argtypes = [
 ]
 _lib.CSM_ConvertArgumentToMassData.restype = ctypes.c_int
 
-_lib.CSM_SimulateMassData.argtypes = [
-    ctypes.c_char_p,
-    ctypes.c_char_p,
-    ctypes.c_void_p,
-    ctypes.c_size_t,
-    ctypes.POINTER(ctypes.c_size_t),
-]
-_lib.CSM_SimulateMassData.restype = ctypes.c_int
-
 _lib.CSM_MassDataResolveArgument.argtypes = [
     ctypes.c_char_p,
     ctypes.POINTER(ctypes.c_size_t),
@@ -299,17 +290,19 @@ def CSM_ConvertArgumentToMassData(argument: str) -> Tuple[CsmMassDataStatus, byt
     if match is None:
         size = ctypes.c_size_t()
         result = _lib.CSM_MassDataResolveArgument(encoded, ctypes.byref(size))
-        return _status(result), b""
-
-    start_digits = match.group(1).lstrip("0") or "0"
-    digits = match.group(2).lstrip("0") or "0"
-    if any(
-        len(value) > 20
-        or (len(value) == 20 and value > "18446744073709551615")
-        for value in (start_digits, digits)
-    ):
-        return CsmMassDataStatus.ERR_PARSE, b""
-    required = int(digits)
+        if result != 0:
+            return _status(result), b""
+        required = size.value
+    else:
+        start_digits = match.group(1).lstrip("0") or "0"
+        digits = match.group(2).lstrip("0") or "0"
+        if any(
+            len(value) > 20
+            or (len(value) == 20 and value > "18446744073709551615")
+            for value in (start_digits, digits)
+        ):
+            return CsmMassDataStatus.ERR_PARSE, b""
+        required = int(digits)
     if required > ctypes.c_size_t(-1).value:
         return CsmMassDataStatus.ERR_PARSE, b""
     if required > _MAX_CACHE_SIZE:
@@ -340,26 +333,6 @@ def CSM_ConvertArgumentToMassData(argument: str) -> Tuple[CsmMassDataStatus, byt
             return _status(result), b""
         required = out_size.value
     return CsmMassDataStatus.ERR_BUFFER_TOO_SMALL, b""
-
-
-def CSM_SimulateMassData(argument: str, data_type: str) -> Tuple[CsmMassDataStatus, bytes]:
-    """按显式数据类型生成模拟数据，不访问共享缓存。"""
-    if not isinstance(argument, str) or not isinstance(data_type, str):
-        return CsmMassDataStatus.ERR_INVALID_ARG, b""
-    if "\0" in argument or "\0" in data_type:
-        return CsmMassDataStatus.ERR_PARSE, b""
-    encoded = argument.encode("utf-8")
-    encoded_type = data_type.encode("utf-8")
-    size = ctypes.c_size_t()
-    result = _lib.CSM_SimulateMassData(encoded, encoded_type, None, 0, ctypes.byref(size))
-    if result != CsmMassDataStatus.ERR_BUFFER_TOO_SMALL:
-        return _status(result), b""
-    try:
-        buffer = ctypes.create_string_buffer(size.value)
-    except (MemoryError, OverflowError):
-        return CsmMassDataStatus.ERR_NO_MEMORY, b""
-    result = _lib.CSM_SimulateMassData(encoded, encoded_type, buffer, size.value, ctypes.byref(size))
-    return (_status(result), ctypes.string_at(buffer, size.value) if result == 0 else b"")
 
 
 def CSM_MassDataDataTypeString(

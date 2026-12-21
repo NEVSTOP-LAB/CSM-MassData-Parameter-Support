@@ -55,6 +55,31 @@ typedef struct csm_massdata_operation_s {
     int32_t total;
 } csm_massdata_operation_t;
 
+typedef int32_t csm_massdata_sim_mode_t;
+enum { CSM_SIM_SINE, CSM_SIM_RAMP, CSM_SIM_PULSE };
+
+typedef int32_t csm_massdata_sim_type_t;
+enum {
+    CSM_SIM_WAVEFORM, CSM_SIM_DBL, CSM_SIM_SGL,
+    CSM_SIM_I8, CSM_SIM_I16, CSM_SIM_I32, CSM_SIM_I64,
+    CSM_SIM_U8, CSM_SIM_U16, CSM_SIM_U32, CSM_SIM_U64, CSM_SIM_BOOLEAN
+};
+
+typedef struct csm_massdata_sim_number_s {
+    double value;
+    uint64_t magnitude;
+    int32_t is_integer;
+    int32_t negative;
+} csm_massdata_sim_number_t;
+
+typedef struct csm_massdata_sim_parameters_s {
+    csm_massdata_sim_mode_t mode;
+    csm_massdata_sim_type_t type;
+    double amplitude, frequency, phase, offset, sample_rate;
+    csm_massdata_sim_number_t start, step;
+    uint32_t count, period, high;
+} csm_massdata_sim_parameters_t;
+
 CSM_MASSDATA_API csm_massdata_status_t CSM_ConfigMassDataParameterCacheSize(int32_t size,
                                                                              int32_t reset);
 
@@ -74,8 +99,7 @@ CSM_MASSDATA_API csm_massdata_status_t CSM_ConvertArgumentToMassData(const char 
                                                                       size_t data_cap,
                                                                       size_t *data_size_out);
 
-CSM_MASSDATA_API csm_massdata_status_t CSM_SimulateMassData(const char *argument,
-                                                            const char *data_type,
+CSM_MASSDATA_API csm_massdata_status_t CSM_SimulateMassData(const csm_massdata_sim_parameters_t *parameters,
                                                             void *data,
                                                             size_t data_cap,
                                                             size_t *data_size_out);

@@ -10,22 +10,11 @@
 
 _Static_assert(sizeof(double) == sizeof(uint64_t) && DBL_MANT_DIG == 53,
                "Simulation requires IEEE 754 binary64");
+_Static_assert(sizeof(float) == sizeof(uint32_t) && FLT_MANT_DIG == 24,
+               "Simulation requires IEEE 754 binary32");
 
-typedef enum csm_sim_mode_e {
-    CSM_SIM_SINE, CSM_SIM_RAMP, CSM_SIM_PULSE
-} csm_sim_mode_t;
-
-typedef enum csm_sim_type_e {
-    CSM_SIM_WAVEFORM, CSM_SIM_DBL, CSM_SIM_I32, CSM_SIM_BOOLEAN
-} csm_sim_type_t;
-
-typedef struct csm_sim_config_s {
-    csm_sim_mode_t mode;
-    csm_sim_type_t type;
-    double amplitude, frequency, phase, offset, sample_rate, start, step;
-    uint32_t count, period, high;
-    size_t size;
-} csm_sim_config_t;
+typedef csm_massdata_sim_type_t csm_sim_type_t;
+typedef csm_massdata_sim_parameters_t csm_sim_config_t;
 
 static int csm_sim_equal(const char *text, size_t length, const char *expected)
 {
@@ -87,6 +76,80 @@ static int csm_sim_number(const char *begin, const char *end, double *value)
     return 1;
 }
 
+static int csm_sim_exact_integer(const char *begin, const char *end,
+                                 uint64_t *magnitude, int32_t *negative)
+{
+    char digits[128];
+    size_t count = 0u;
+    size_t fraction = 0u;
+    size_t first = 0u;
+    uint64_t value = 0u;
+    int sign = 0;
+    int decimal = 0;
+    int exponent = 0;
+    int exponent_negative = 0;
+    int shift;
+    if (begin < end && (*begin == '+' || *begin == '-')) {
+        sign = *begin == '-';
+        ++begin;
+    }
+    if (begin == end) return 0;
+    while (begin < end && *begin != 'e' && *begin != 'E') {
+        if (*begin == '.') {
+            if (decimal) return 0;
+            decimal = 1;
+            ++begin;
+            continue;
+        }
+        if (*begin < '0' || *begin > '9' || count == sizeof(digits)) return 0;
+        digits[count++] = *begin++;
+        if (decimal) ++fraction;
+    }
+    if (count == 0u) return 0;
+    if (begin < end) {
+        ++begin;
+        if (begin < end && (*begin == '+' || *begin == '-')) {
+            exponent_negative = *begin == '-';
+            ++begin;
+        }
+        if (begin == end) return 0;
+        while (begin < end) {
+            if (*begin < '0' || *begin > '9') return 0;
+            if (exponent < 1000) exponent = exponent * 10 + (*begin - '0');
+            ++begin;
+        }
+    }
+    while (first < count && digits[first] == '0') ++first;
+    if (first == count) {
+        *magnitude = 0u;
+        *negative = 0;
+        return 1;
+    }
+    shift = (exponent_negative ? -exponent : exponent) - (int)fraction;
+    if (shift < 0) {
+        size_t remove = (size_t)-shift;
+        if (remove > count - first) return 0;
+        while (remove-- > 0u) {
+            if (digits[--count] != '0') return 0;
+        }
+        shift = 0;
+    }
+    if ((size_t)shift > 20u || count - first + (size_t)shift > 20u) return 0;
+    while (first < count) {
+        unsigned digit;
+        digit = (unsigned)(digits[first++] - '0');
+        if (value > (UINT64_MAX - digit) / 10u) return 0;
+        value = value * 10u + digit;
+    }
+    while (shift-- > 0) {
+        if (value > UINT64_MAX / 10u) return 0;
+        value *= 10u;
+    }
+    *magnitude = value;
+    *negative = sign && value != 0u;
+    return 1;
+}
+
 static int csm_sim_tag(const char *begin, size_t length)
 {
     static const char *const names[][2] = {
@@ -105,8 +168,101 @@ static int csm_sim_tag(const char *begin, size_t length)
 
 static const char *csm_sim_type_name(csm_sim_type_t type)
 {
-    static const char *const names[] = {"Waveform", "1D DBL", "1D I32", "1D Boolean"};
+    static const char *const names[] = {
+        "Waveform", "1D DBL", "1D SGL", "1D I8", "1D I16", "1D I32", "1D I64",
+        "1D U8", "1D U16", "1D U32", "1D U64", "1D Boolean"
+    };
     return names[(int)type];
+}
+
+static size_t csm_sim_element_size(csm_sim_type_t type)
+{
+    switch (type) {
+    case CSM_SIM_I8: case CSM_SIM_U8: case CSM_SIM_BOOLEAN: return 1u;
+    case CSM_SIM_I16: case CSM_SIM_U16: return 2u;
+    case CSM_SIM_SGL: case CSM_SIM_I32: case CSM_SIM_U32: return 4u;
+    default: return 8u;
+    }
+}
+
+static int csm_sim_integer_type(csm_sim_type_t type)
+{
+    return type >= CSM_SIM_I8 && type <= CSM_SIM_U64;
+}
+
+static csm_massdata_status_t csm_sim_validate(const csm_sim_config_t *config)
+{
+    double last;
+    if (config->mode < CSM_SIM_SINE || config->mode > CSM_SIM_PULSE ||
+        config->type < CSM_SIM_WAVEFORM || config->type > CSM_SIM_BOOLEAN ||
+        config->count > CSM_SIM_MAX_COUNT ||
+        (config->start.is_integer != 0 && config->start.is_integer != 1) ||
+        (config->step.is_integer != 0 && config->step.is_integer != 1) ||
+        (config->start.negative != 0 && config->start.negative != 1) ||
+        (config->step.negative != 0 && config->step.negative != 1))
+        return CSM_MASSDATA_ERR_INVALID_ARG;
+    if (config->mode == CSM_SIM_PULSE) {
+        return config->type == CSM_SIM_BOOLEAN && config->period != 0u &&
+               config->high <= config->period ? CSM_MASSDATA_OK : CSM_MASSDATA_ERR_INVALID_ARG;
+    }
+    if (config->type == CSM_SIM_BOOLEAN) return CSM_MASSDATA_ERR_INVALID_ARG;
+    if (config->mode == CSM_SIM_SINE) {
+        if (!isfinite(config->amplitude) || !isfinite(config->frequency) ||
+            !isfinite(config->phase) || !isfinite(config->offset) ||
+            !isfinite(config->sample_rate) || config->sample_rate <= 0.0 ||
+            !isfinite(1.0 / config->sample_rate) ||
+            fabs(config->offset) > DBL_MAX - fabs(config->amplitude) ||
+            !isfinite(config->frequency / config->sample_rate) ||
+            !isfinite(config->phase + 6.2831853071795864769 *
+                      (config->frequency / config->sample_rate) * (double)config->count) ||
+            (config->type == CSM_SIM_SGL &&
+             fabs(config->offset) > (double)FLT_MAX - fabs(config->amplitude)))
+            return CSM_MASSDATA_ERR_INVALID_ARG;
+        return CSM_MASSDATA_OK;
+    }
+    if (!isfinite(config->start.value) || !isfinite(config->step.value) ||
+        (config->type == CSM_SIM_WAVEFORM &&
+         (!isfinite(config->sample_rate) || config->sample_rate <= 0.0 ||
+          !isfinite(1.0 / config->sample_rate))))
+        return CSM_MASSDATA_ERR_INVALID_ARG;
+    if (config->count > 0u) {
+        last = config->start.value + (double)(config->count - 1u) * config->step.value;
+        if (!isfinite(last) || (config->type == CSM_SIM_SGL &&
+            (fabs(config->start.value) > FLT_MAX || fabs(last) > FLT_MAX)))
+            return CSM_MASSDATA_ERR_INVALID_ARG;
+    }
+    return CSM_MASSDATA_OK;
+}
+
+static csm_massdata_status_t csm_sim_extract_type(const char *argument, char *type, size_t cap)
+{
+    const char *end = strchr(argument + sizeof(CSM_SIM_PREFIX) - 1u, ';');
+    int found = 0;
+    while (end != NULL && *end == ';') {
+        const char *begin = end + 1;
+        const char *separator;
+        const char *key_end;
+        const char *value_begin;
+        const char *value_end;
+        size_t length;
+        end = strchr(begin, ';');
+        if (end == NULL) end = begin + strlen(begin);
+        separator = memchr(begin, ':', (size_t)(end - begin));
+        if (separator == NULL) return CSM_MASSDATA_ERR_PARSE;
+        key_end = separator;
+        csm_sim_trim(&begin, &key_end);
+        if (csm_sim_tag(begin, (size_t)(key_end - begin)) != 0) continue;
+        if (found) return CSM_MASSDATA_ERR_PARSE;
+        value_begin = separator + 1;
+        value_end = end;
+        csm_sim_trim(&value_begin, &value_end);
+        length = (size_t)(value_end - value_begin);
+        if (length == 0u || length >= cap) return CSM_MASSDATA_ERR_PARSE;
+        memcpy(type, value_begin, length);
+        type[length] = '\0';
+        found = 1;
+    }
+    return found ? CSM_MASSDATA_OK : CSM_MASSDATA_ERR_PARSE;
 }
 
 static csm_massdata_status_t csm_sim_parse(const char *argument, const char *requested_type,
@@ -139,7 +295,10 @@ static csm_massdata_status_t csm_sim_parse(const char *argument, const char *req
     config->frequency = 10.0;
     config->sample_rate = 1000.0;
     config->count = 1000u;
-    config->step = 1.0;
+    config->step.value = 1.0;
+    config->step.magnitude = 1u;
+    config->start.is_integer = 1;
+    config->step.is_integer = 1;
     config->period = 100u;
     config->high = 50u;
     while (*end == ';') {
@@ -163,7 +322,9 @@ static csm_massdata_status_t csm_sim_parse(const char *argument, const char *req
         if (tag < 0 || (seen & (1u << tag)) != 0u) return CSM_MASSDATA_ERR_PARSE;
         seen |= 1u << tag;
         if (tag == 0) {
-            return CSM_MASSDATA_ERR_PARSE;
+            if (!csm_sim_equal(value_begin, (size_t)(value_end - value_begin), requested_type))
+                return CSM_MASSDATA_ERR_PARSE;
+            continue;
         }
         if (!csm_sim_number(value_begin, value_end, &number)) return CSM_MASSDATA_ERR_PARSE;
         switch (tag) {
@@ -182,47 +343,30 @@ static csm_massdata_status_t csm_sim_parse(const char *argument, const char *req
             else if (tag == 9) config->period = (uint32_t)number;
             else config->high = (uint32_t)number;
             break;
-        case 7: config->start = number; break;
-        case 8: config->step = number; break;
+        case 7:
+            config->start.value = number;
+            config->start.is_integer = csm_sim_exact_integer(value_begin, value_end,
+                                        &config->start.magnitude, &config->start.negative);
+            break;
+        case 8:
+            config->step.value = number;
+            config->step.is_integer = csm_sim_exact_integer(value_begin, value_end,
+                                       &config->step.magnitude, &config->step.negative);
+            break;
         default: return CSM_MASSDATA_ERR_PARSE;
         }
     }
     if (config->mode == CSM_SIM_SINE) {
         allowed = 0x7fu;
-        if (config->type != CSM_SIM_WAVEFORM && config->type != CSM_SIM_DBL)
-            return CSM_MASSDATA_ERR_PARSE;
-        if (config->sample_rate <= 0.0 || !isfinite(1.0 / config->sample_rate) ||
-            fabs(config->offset) > DBL_MAX - fabs(config->amplitude) ||
-            !isfinite(config->frequency / config->sample_rate) ||
-            !isfinite(config->phase + 6.2831853071795864769 *
-                      (config->frequency / config->sample_rate) * (double)config->count))
-            return CSM_MASSDATA_ERR_PARSE;
     } else if (config->mode == CSM_SIM_RAMP) {
         allowed = 1u | (1u << 5) | (1u << 6) | (1u << 7) | (1u << 8);
-        if (config->type == CSM_SIM_BOOLEAN || config->sample_rate <= 0.0 ||
-            !isfinite(1.0 / config->sample_rate) ||
-            (config->type != CSM_SIM_WAVEFORM && (seen & (1u << 5)) != 0u))
+        if (config->type != CSM_SIM_WAVEFORM && (seen & (1u << 5)) != 0u)
             return CSM_MASSDATA_ERR_PARSE;
-        if (config->type == CSM_SIM_I32 &&
-            (config->start < INT32_MIN || config->start > INT32_MAX ||
-             config->step < INT32_MIN || config->step > INT32_MAX ||
-             floor(config->start) != config->start || floor(config->step) != config->step))
-            return CSM_MASSDATA_ERR_PARSE;
-        if (config->count > 0u) {
-            double last = config->start + (double)(config->count - 1u) * config->step;
-            if (!isfinite(last) || (config->type == CSM_SIM_I32 &&
-                (last < INT32_MIN || last > INT32_MAX))) return CSM_MASSDATA_ERR_PARSE;
-        }
     } else {
         allowed = 1u | (1u << 6) | (1u << 9) | (1u << 10);
-        if (config->type != CSM_SIM_BOOLEAN || config->period == 0u ||
-            config->high > config->period) return CSM_MASSDATA_ERR_PARSE;
     }
     if ((seen & ~allowed) != 0u) return CSM_MASSDATA_ERR_PARSE;
-    config->size = (config->type == CSM_SIM_WAVEFORM ? 57u : 4u) +
-        (size_t)config->count * (config->type == CSM_SIM_BOOLEAN ? 1u :
-                                config->type == CSM_SIM_I32 ? 4u : 8u);
-    return CSM_MASSDATA_OK;
+    return csm_sim_validate(config) == CSM_MASSDATA_OK ? CSM_MASSDATA_OK : CSM_MASSDATA_ERR_PARSE;
 }
 
 static void csm_sim_write_be(unsigned char *output, uint64_t value, size_t length)
@@ -241,6 +385,62 @@ static void csm_sim_write_double(unsigned char *output, double value)
     csm_sim_write_be(output, bits, sizeof(bits));
 }
 
+static void csm_sim_write_float(unsigned char *output, double value)
+{
+    float converted = (float)value;
+    uint32_t bits;
+    memcpy(&bits, &converted, sizeof(bits));
+    csm_sim_write_be(output, bits, sizeof(bits));
+}
+
+static uint64_t csm_sim_integer_from_double(double value, unsigned bits, int is_signed)
+{
+    double rounded = round(value);
+    double limit = ldexp(1.0, is_signed ? (int)bits - 1 : (int)bits);
+    uint64_t mask = bits == 64u ? UINT64_MAX : (UINT64_C(1) << bits) - 1u;
+    if (is_signed) {
+        uint64_t sign_bit = UINT64_C(1) << (bits - 1u);
+        if (rounded <= -limit) return sign_bit;
+        if (rounded >= limit) return sign_bit - 1u;
+        return (uint64_t)(int64_t)rounded & mask;
+    }
+    if (rounded <= 0.0) return 0u;
+    if (rounded >= limit) return mask;
+    return (uint64_t)rounded;
+}
+
+static uint64_t csm_sim_integer_ramp(const csm_sim_config_t *config, uint32_t index,
+                                     unsigned bits, int is_signed)
+{
+    uint64_t low_product = (config->step.magnitude & UINT64_C(0xffffffff)) * index;
+    uint64_t high_product = (config->step.magnitude >> 32) * index;
+    uint64_t low = low_product + (high_product << 32);
+    uint64_t high = (high_product >> 32) + (low < low_product ? 1u : 0u);
+    int negative = config->step.negative;
+    uint64_t mask = bits == 64u ? UINT64_MAX : (UINT64_C(1) << bits) - 1u;
+
+    if (config->start.negative == config->step.negative) {
+        uint64_t previous = low;
+        low += config->start.magnitude;
+        high += low < previous ? 1u : 0u;
+    } else if (high != 0u || low >= config->start.magnitude) {
+        uint64_t previous = low;
+        low -= config->start.magnitude;
+        high -= previous < config->start.magnitude ? 1u : 0u;
+    } else {
+        low = config->start.magnitude - low;
+        negative = config->start.negative;
+    }
+    if (is_signed) {
+        uint64_t sign_bit = UINT64_C(1) << (bits - 1u);
+        uint64_t maximum = negative ? sign_bit : sign_bit - 1u;
+        if (high != 0u || low > maximum) low = maximum;
+        return negative ? (UINT64_C(0) - low) & mask : low;
+    }
+    if (negative) return 0u;
+    return high != 0u || low > mask ? mask : low;
+}
+
 static void csm_sim_generate(const csm_sim_config_t *config, unsigned char *output)
 {
     static const unsigned char empty_variant[20] = {
@@ -249,6 +449,9 @@ static void csm_sim_generate(const csm_sim_config_t *config, unsigned char *outp
     };
     uint32_t index;
     size_t position = 0u;
+    size_t element_size = csm_sim_element_size(config->type);
+    int is_integer = csm_sim_integer_type(config->type);
+    int is_signed = config->type >= CSM_SIM_I8 && config->type <= CSM_SIM_I64;
     double angle_step = config->mode == CSM_SIM_SINE ?
         6.2831853071795864769 * (config->frequency / config->sample_rate) : 0.0;
     if (config->type == CSM_SIM_WAVEFORM) {
@@ -264,9 +467,17 @@ static void csm_sim_generate(const csm_sim_config_t *config, unsigned char *outp
         } else {
             double value = config->mode == CSM_SIM_SINE ?
                 config->offset + config->amplitude * sin(config->phase + angle_step * index) :
-                config->start + (double)index * config->step;
-            if (config->type == CSM_SIM_I32) {
-                csm_sim_write_be(output + position, (uint32_t)(int32_t)value, 4u);
+                config->start.value + (double)index * config->step.value;
+            if (is_integer) {
+                uint64_t converted = config->mode == CSM_SIM_RAMP &&
+                                     config->start.is_integer && config->step.is_integer ?
+                    csm_sim_integer_ramp(config, index, (unsigned)element_size * 8u, is_signed) :
+                    csm_sim_integer_from_double(value, (unsigned)element_size * 8u, is_signed);
+                csm_sim_write_be(output + position,
+                                 converted, element_size);
+                position += element_size;
+            } else if (config->type == CSM_SIM_SGL) {
+                csm_sim_write_float(output + position, value);
                 position += 4u;
             } else {
                 csm_sim_write_double(output + position, value);

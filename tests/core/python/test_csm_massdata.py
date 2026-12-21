@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import os
+import random
 import struct
 import sys
 import threading
@@ -36,7 +37,6 @@ from csm_massdata import (  # noqa: E402  (path manipulation must come first)
     CSM_ConvertMassDataToArgumentWithDataType,
     CSM_MassDataDataTypeString,
     CSM_MassDataParameterStatus,
-    CSM_SimulateMassData,
     CsmMassDataStatus,
     _status,
 )
@@ -136,22 +136,52 @@ class CsmMassDataTests(unittest.TestCase):
         self.assertEqual(restored, source)
 
     def test_simulated_data(self) -> None:
-        argument = "<MassData>Sim:Sine;Amp:2;freq:250;SR:1000;Cnt:4"
+        argument = "<MassData>Sim:Sine;DataType:1D DBL;Amp:2;freq:250;SR:1000;Cnt:4"
         before = CSM_MassDataParameterStatus()
-        status, data = CSM_SimulateMassData(argument, "1D DBL")
+        status, data = CSM_ConvertArgumentToMassData(argument)
         self.assertEqual(status, CsmMassDataStatus.OK)
         self.assertEqual(struct.unpack_from(">I", data)[0], 4)
         for actual, expected in zip(struct.unpack_from(">4d", data, 4), (0, 2, 0, -2)):
             self.assertAlmostEqual(actual, expected)
-        status, waveform = CSM_SimulateMassData(argument, "Waveform")
+        status, waveform = CSM_ConvertArgumentToMassData(argument.replace("1D DBL", "Waveform"))
         self.assertEqual((status, len(waveform)), (CsmMassDataStatus.OK, 89))
-        self.assertEqual(CSM_SimulateMassData(argument, "1D I32")[0],
-                         CsmMassDataStatus.ERR_PARSE)
-        self.assertEqual(CSM_ConvertArgumentToMassData(argument)[0], CsmMassDataStatus.ERR_PARSE)
+        self.assertEqual(CSM_ConvertArgumentToMassData("<MassData>Sim:Sine")[0],
+                 CsmMassDataStatus.ERR_PARSE)
         self.assertEqual(CSM_MassDataParameterStatus(), before)
-        status, data = CSM_SimulateMassData("<MassData>Sim:Sine;Cnt:0", "Waveform")
+        status, data = CSM_ConvertArgumentToMassData("<MassData>Sim:Sine;DataType:Waveform;Cnt:0")
         self.assertEqual((status, len(data)), (CsmMassDataStatus.OK, 57))
         self.assertEqual(struct.unpack_from(">dI", data, 16), (0.001, 0))
+
+    def test_simulated_integer_ramp_boundaries(self) -> None:
+        cases = [
+            ("U64", 2**64 - 1, -1),
+            ("U64", 2**64 - 1, -(2**63)),
+            ("U64", -(2**64 - 1), 2**64 - 1),
+            ("I64", -(2**63), 1),
+            ("I64", -(2**63), 2**63 + 1),
+            ("I64", 2**63 - 1, -(2**64 - 1)),
+        ]
+        generator = random.Random(23)
+        for _ in range(128):
+            data_type = generator.choice(("I8", "I16", "I32", "I64", "U8", "U16", "U32", "U64"))
+            start = generator.getrandbits(64) * generator.choice((-1, 1))
+            step = generator.getrandbits(64) * generator.choice((-1, 1))
+            cases.append((data_type, start, step))
+        for data_type, start, step in cases:
+            signed = data_type.startswith("I")
+            bits = int(data_type[1:])
+            minimum = -(2**(bits - 1)) if signed else 0
+            maximum = 2**(bits - 1) - 1 if signed else 2**bits - 1
+            argument = (f"<MassData>Sim:Ramp;DataType:1D {data_type};"
+                        f"Start:{start};Step:{step};Cnt:4")
+            expected = struct.pack(">I", 4) + b"".join(
+                max(minimum, min(maximum, start + index * step)).to_bytes(bits // 8, "big", signed=signed)
+                for index in range(4)
+            )
+            with self.subTest(data_type=data_type, start=start, step=step):
+                status, output = CSM_ConvertArgumentToMassData(argument)
+                self.assertEqual(status, CsmMassDataStatus.OK)
+                self.assertEqual(output, expected)
 
     # 测试：参数中没有数据类型字段时，解析结果应为空字符串
     def test_datatype_absent(self) -> None:
