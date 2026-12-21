@@ -256,7 +256,19 @@ public static class CsmMassData
         }
 
         byte[] text = Encoding.UTF8.GetBytes(argument + "\0");
-        ulong parsedSize = ParseArgumentSize(argument);
+        ulong parsedSize;
+        if (argument.StartsWith("<MassData>Sim:", StringComparison.Ordinal))
+        {
+            fixed (byte* textPtr = text)
+            {
+                ThrowIfError(CSM_MassDataResolveArgument(textPtr, out nuint resolvedSize));
+                parsedSize = (ulong)resolvedSize;
+            }
+        }
+        else
+        {
+            parsedSize = ParseArgumentSize(argument);
+        }
         if (parsedSize > MaxCacheSize)
         {
             throw new CsmMassDataException(

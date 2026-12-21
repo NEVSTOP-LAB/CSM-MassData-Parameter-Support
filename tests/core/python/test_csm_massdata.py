@@ -134,6 +134,21 @@ class CsmMassDataTests(unittest.TestCase):
         self.assertEqual(len(restored), len(source))
         self.assertEqual(restored, source)
 
+    def test_simulated_data(self) -> None:
+        argument = "<MassData>Sim:Sine;DT:1D DBL;Amp:2;freq:250;SR:1000;Cnt:4"
+        before = CSM_MassDataParameterStatus()
+        status, data = CSM_ConvertArgumentToMassData(argument)
+        self.assertEqual(status, CsmMassDataStatus.OK)
+        self.assertEqual(struct.unpack_from(">I", data)[0], 4)
+        for actual, expected in zip(struct.unpack_from(">4d", data, 4), (0, 2, 0, -2)):
+            self.assertAlmostEqual(actual, expected)
+        self.assertEqual(CSM_MassDataDataTypeString(argument),
+                         (CsmMassDataStatus.OK, argument, "1D DBL"))
+        self.assertEqual(CSM_MassDataParameterStatus(), before)
+        status, data = CSM_ConvertArgumentToMassData("<MassData>Sim:Sine;Cnt:0")
+        self.assertEqual((status, len(data)), (CsmMassDataStatus.OK, 57))
+        self.assertEqual(struct.unpack_from(">dI", data, 16), (0.001, 0))
+
     # 测试：参数中没有数据类型字段时，解析结果应为空字符串
     def test_datatype_absent(self) -> None:
         payload = bytes([0xAA, 0xBB, 0xCC])

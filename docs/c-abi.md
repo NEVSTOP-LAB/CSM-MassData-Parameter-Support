@@ -48,6 +48,41 @@
 
 `CSM_MASSDATA_MAX_DATATYPE_LEN` 为兼容保留的缓冲区参考值，不限制类型字符串长度；调用者根据输入长度提供输出缓冲区。
 
+## 模拟参数
+
+V2 的读取和长度查询支持以下格式。模拟参数直接生成 LabVIEW 扁平化数据，不写入或读取共享缓存，不改变缓存状态；V1 FGV 不支持此格式。输出缓冲区仍由调用者提供，模拟数据与其他核心调用可以并发执行。生成真实缓存引用时，将结果传入现有编码接口。
+
+```text
+<MassData>Sim:Sine
+<MassData>Sim:Sine;DT:1D DBL;Amp:2;freq:5
+<MassData>Sim:Ramp;DT:1D I32;Start:0;Inc:1;Cnt:1000
+<MassData>Sim:Pulse;DT:1D Boolean;Per:100;Hi:50
+```
+
+`Sim` 的值可为 `Sine`、`Ramp`、`Pulse`。字段顺序不限，标签及值中的类型名不区分大小写，允许字段两侧空格或制表符；只接受下表列出的完整名称或缩写。所有字段可省略，使用对应默认值。`DataType` 和 `DT` 等重复字段报错，未知或不适用的字段也报错。数值使用点作为小数分隔符，支持十进制和科学记数法，不接受非有限值或超出可表示范围的数值。
+
+| 字段 | 缩写 | 默认值 | 含义 |
+| --- | --- | --- | --- |
+| `DataType` | `DT` | `Sine`、`Ramp` 为 `Waveform`；`Pulse` 为 `1D Boolean` | 输出类型 |
+| `Amplitude` | `Amp` | `1` | 正弦波幅值 |
+| `Frequency` | `Freq` | `10` | 正弦波频率，Hz |
+| `Phase` | `Ph` | `0` | 正弦波初相位，弧度 |
+| `Offset` | `Off` | `0` | 正弦波直流偏移 |
+| `SampleRate` | `SR` | `1000` | 采样率，Hz |
+| `Count` | `Cnt` | `1000` | 点数 |
+| `Start` | `St` | `0` | 斜坡首点 |
+| `Step` | `Inc` | `1` | 斜坡步长 |
+| `Period` | `Per` | `100` | 布尔脉冲周期点数 |
+| `High` | `Hi` | `50` | 每周期 `true` 点数 |
+
+- `Sine` 支持 `Waveform` 和 `1D DBL`。第 `i` 点为 `Offset + Amplitude * sin(Phase + 2*pi*Frequency*i/SampleRate)`；幅值和频率允许为负数。
+- `Ramp` 支持 `Waveform`、`1D DBL` 和 `1D I32`。第 `i` 点为 `Start + i*Step`。`1D I32` 的起点、步长和全部结果必须是 I32 整数。
+- `Pulse` 支持 `1D Boolean`。每周期前 `High` 点为 `true`，其余为 `false`；`Period` 和 `High` 是 U32 整数，`Period > 0` 且 `High <= Period`。
+- `SampleRate` 必须大于零且倒数有限。`Ramp` 仅在输出 `Waveform` 时接受该字段；`Pulse` 不接受该字段。
+- `Count` 是 `0..1000000` 的整数。`Waveform` 使用零时间戳、`dt = 1/SampleRate`、空错误簇和空属性；数组使用大端长度及大端元素。
+- `CSM_MassDataResolveArgument` 校验模拟参数并返回输出字节数；`CSM_ConvertArgumentToMassData` 在容量不足时返回所需字节数；`CSM_MassDataDataTypeString` 返回规范的类型名，包括省略 `DataType` 时的默认类型。非法模拟参数返回 `ERR_PARSE`。
+- 若通过 CSM 消息传递，必须保证分号等分隔符经过现有参数转义规则处理后，完整描述能够到达解码入口。
+
 ## 参数和失效
 
 `Start` 是环形缓冲区位置。`reset` 为 0 时，内部写游标在容量调整后继续递增，因此调整容量后的首个 `Start` 不保证为零；`reset` 非 0 时数据区重建且写游标归零，首个 `Start` 为 0。容量变化、重置或数据覆盖后，旧参数仍指向当前位置，不能判断原数据是否仍然存在。
