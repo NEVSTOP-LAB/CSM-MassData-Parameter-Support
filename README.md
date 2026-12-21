@@ -103,10 +103,12 @@ Prebuilt shared core libraries and minimum platform requirements:
 
 The shared core v2 decoder accepts simulation descriptions such as
 `<MassData>Sim:Sine;DataType:1D DBL;Amp:2;Freq:5` without accessing the shared
-cache. The simulation API also accepts structured parameters directly. LabVIEW
-callers can obtain the type from a prototype; the decoding VI's handling of
-simulation descriptions has not yet been verified. The legacy FGV does not
-implement simulation.
+cache. `Sine`, `Ramp`, `Pulse`, `Triangle`, `Square`, `Sawtooth`, and `Noise`
+support numeric arrays and waveforms; `Pulse` also supports Boolean arrays.
+`CSM_MassDataResolveArgument` reports the required
+size and whether the description is simulated. LabVIEW callers can obtain the
+required data type from a prototype; the decoding VI's handling of simulation
+descriptions has not yet been verified. The legacy FGV does not implement simulation.
 See [simulation parameters](docs/c-abi.md#模拟参数) for types and defaults.
 
 ## Examples
@@ -117,7 +119,8 @@ See the example folder for demonstrations of:
 2. Displaying MassData cache status on the front panel
 3. Using MassData in non-CSM frameworks
 4. Using MassData with CSM
-5. Sharing MassData with C/C++, C# and Python ([guide](docs/examples.md))
+5. Simulated MassData ([parameters](docs/c-abi.md#模拟参数))
+6. Sharing MassData with C/C++, C# and Python ([guide](docs/examples.md))
 
 ## Development Environment
 

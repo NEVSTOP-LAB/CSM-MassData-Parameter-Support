@@ -152,6 +152,37 @@ class CsmMassDataTests(unittest.TestCase):
         self.assertEqual((status, len(data)), (CsmMassDataStatus.OK, 57))
         self.assertEqual(struct.unpack_from(">dI", data, 16), (0.001, 0))
 
+    def test_simulated_duplicate_data_type_uses_first(self) -> None:
+        for fields in ("DT:1D I32;DataType:1D DBL", "DataType:1D I32;DT:Waveform"):
+            with self.subTest(fields=fields):
+                status, data = CSM_ConvertArgumentToMassData(
+                    f"<MassData>Sim:Ramp;{fields};Start:1;Step:2;Cnt:3")
+                self.assertEqual(status, CsmMassDataStatus.OK)
+                self.assertEqual(struct.unpack(">I3i", data), (3, 1, 3, 5))
+
+        status, _ = CSM_ConvertArgumentToMassData(
+            "<MassData>Sim:Ramp;DT:unknown;DataType:1D I32;Cnt:3")
+        self.assertEqual(status, CsmMassDataStatus.ERR_INVALID_ARG)
+
+    def test_simulated_new_waveforms(self) -> None:
+        cases = {
+            "Triangle": (-1.0, 0.0, 1.0, 0.0),
+            "Square": (1.0, 1.0, -1.0, -1.0),
+            "Sawtooth": (-1.0, -0.5, 0.0, 0.5),
+        }
+        for mode, expected in cases.items():
+            with self.subTest(mode=mode):
+                status, data = CSM_ConvertArgumentToMassData(
+                    f"<MassData>Sim:{mode};DT:1D DBL;Freq:1;SR:4;Cnt:4")
+                self.assertEqual(status, CsmMassDataStatus.OK)
+                self.assertEqual(struct.unpack(">I4d", data), (4, *expected))
+
+        argument = "<MassData>Sim:Noise;DT:1D DBL;Cnt:4;Seed:7;Amp:2;Off:3"
+        status, first = CSM_ConvertArgumentToMassData(argument)
+        self.assertEqual(status, CsmMassDataStatus.OK)
+        self.assertEqual(first[4:12], bytes.fromhex("3fff482f6e800000"))
+        self.assertEqual(CSM_ConvertArgumentToMassData(argument), (status, first))
+
     def test_simulated_integer_ramp_boundaries(self) -> None:
         cases = [
             ("U64", 2**64 - 1, -1),

@@ -23,7 +23,7 @@ LabVIEW 的 .NET Framework 构造器节点使用与 LabVIEW 位数匹配的程�
 构建与测试：
 
 ```powershell
-dotnet build "example\5. multi-language\csharp\CsmFeature\CsmFeature.csproj" -c Debug -f net48 -p:PlatformTarget=x86 -o "example\5. multi-language\csharp\win32\net48" -t:Rebuild
+dotnet build "example\multi-language\csharp\CsmFeature\CsmFeature.csproj" -c Debug -f net48 -p:PlatformTarget=x86 -o "example\multi-language\csharp\win32\net48" -t:Rebuild
 dotnet build "tests\example\csharp\CsmFeature.Test\CsmFeature.Test.csproj" -c Release -f net8.0 -p:PlatformTarget=x64
 dotnet "tests\example\csharp\CsmFeature.Test\bin\Release\net8.0\CsmFeature.Test.x64.dll"
 ```

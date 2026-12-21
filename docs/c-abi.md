@@ -58,30 +58,38 @@ V2 的解码接口接受以下模拟描述；`DataType` 或其缩写 `DT` 必须
 <MassData>Sim:Sine;DT:1D DBL;Amp:2;freq:5
 <MassData>Sim:Ramp;DT:1D I32;Start:0;Inc:1;Cnt:1000
 <MassData>Sim:Pulse;DT:1D Boolean;Per:100;Hi:50
+<MassData>Sim:Pulse;DT:1D DBL;Per:100;Hi:50
+<MassData>Sim:Triangle;DT:1D DBL;Freq:5
+<MassData>Sim:Square;DT:Waveform;Freq:5
+<MassData>Sim:Sawtooth;DT:1D SGL;Freq:5
+<MassData>Sim:Noise;DT:1D DBL;Amp:2;Seed:7
 ```
 
-`Sim` 的值可为 `Sine`、`Ramp`、`Pulse`。`DataType` 可为 `Waveform`、`1D Double Float`（或 `1D DBL`）、`1D SGL`、`1D I8/I16/I32/I64`、`1D U8/U16/U32/U64` 或 `1D Boolean`，大小写不敏感。字段顺序不限，标签不区分大小写，允许字段两侧空格或制表符；只接受下表列出的完整名称或缩写。除 `DataType` 外的字段可省略，使用对应默认值。重复、未知或不适用的字段报错。数值使用点作为小数分隔符，支持十进制和科学记数法，不接受非有限值或超出浮点表示范围的数值。
+`Sim` 的值可为 `Sine`、`Ramp`、`Pulse`、`Triangle`、`Square`、`Sawtooth`、`Noise`。`DataType` 可为 `Waveform`、`1D Double Float`（或 `1D DBL`）、`1D SGL`、`1D I8/I16/I32/I64`、`1D U8/U16/U32/U64` 或 `1D Boolean`，大小写不敏感。字段顺序不限，标签不区分大小写，允许字段两侧空格或制表符；只接受下表列出的完整名称或缩写。除 `DataType` 外的字段可省略，使用对应默认值。重复的 `DataType` / `DT` 以第一次出现的值为准，后续值忽略；首次值无效时仍报错。其他重复、未知或不适用的字段报错。数值使用点作为小数分隔符，支持十进制和科学记数法，不接受非有限值或超出浮点表示范围的数值。
 
 | 字段 | 缩写 | 默认值 | 含义 |
 | --- | --- | --- | --- |
 | `DataType` | `DT` | 必填 | 目标数据类型 |
-| `Amplitude` | `Amp` | `1` | 正弦波幅值 |
-| `Frequency` | `Freq` | `10` | 正弦波频率，Hz |
-| `Phase` | `Ph` | `0` | 正弦波初相位，弧度 |
-| `Offset` | `Off` | `0` | 正弦波直流偏移 |
+| `Amplitude` | `Amp` | `1` | 周期波或噪声幅值 |
+| `Frequency` | `Freq` | `10` | 周期波频率，Hz |
+| `Phase` | `Ph` | `0` | 周期波初相位，弧度 |
+| `Offset` | `Off` | `0` | 周期波或噪声偏移 |
 | `SampleRate` | `SR` | `1000` | 采样率，Hz |
 | `Count` | `Cnt` | `1000` | 点数 |
 | `Start` | `St` | `0` | 斜坡首点 |
 | `Step` | `Inc` | `1` | 斜坡步长 |
 | `Period` | `Per` | `100` | 脉冲周期点数 |
 | `High` | `Hi` | `50` | 每周期高电平点数 |
+| `Seed` | `Sd` | `1` | 噪声种子，U32 整数 |
 
-- `Sine` 和 `Ramp` 支持 `Waveform` 及所有上述数值数组类型。第 `i` 点分别为 `Offset + Amplitude * sin(Phase + 2*pi*Frequency*i/SampleRate)` 和 `Start + i*Step`。
+- `Sine`、`Ramp`、`Triangle`、`Square`、`Sawtooth` 和 `Noise` 支持 `Waveform` 及所有上述数值数组类型。`Sine` 和 `Ramp` 的第 `i` 点分别为 `Offset + Amplitude * sin(Phase + 2*pi*Frequency*i/SampleRate)` 和 `Start + i*Step`。
+- 周期波令 `cycle` 为 `Phase/(2*pi) + Frequency*i/SampleRate` 的小数部分，范围为 `[0, 1)`。`Triangle`、`Square`、`Sawtooth` 分别输出 `Offset + Amplitude * shape`，其中 `shape` 依次为 `1 - 4*abs(cycle - 0.5)`、`cycle < 0.5 ? 1 : -1`、`2*cycle - 1`。
+- `Noise` 输出均匀伪随机数 `Offset + Amplitude * u`，`u` 的范围为 `[-1, 1)`。每次生成从 `Seed` 开始独立计算：U32 状态按 `state = state * 1664525 + 1013904223` 模 `2^32` 更新，`u = state / 2147483648 - 1`；相同参数生成相同数据。`Noise` 不接受 `Frequency` 或 `Phase`。
 - 整数数组的采样值四舍五入，正负半值均远离零；超出目标类型范围时饱和到最小值或最大值。整数斜坡的整数起点和步长按精确整数运算，支持完整 U64/I64 范围；其他数值按二进制双精度计算。
 - `Pulse` 支持 `Waveform`、所有上述数值数组及 `1D Boolean`。每周期前 `High` 点为 `1`（Boolean 为 `true`），其余为 `0`（Boolean 为 `false`）；`Period` 和 `High` 是 U32 整数，`Period > 0` 且 `High <= Period`。
-- `SampleRate` 必须大于零且倒数有限。`Ramp` 和 `Pulse` 仅在输出 `Waveform` 时接受该字段。
+- `SampleRate` 必须大于零且倒数有限。`Ramp`、`Pulse` 和 `Noise` 仅在输出 `Waveform` 时接受该字段。
 - `Count` 是 `0..1000000` 的整数。`Waveform` 使用零时间戳、`dt = 1/SampleRate`、空错误簇和空属性；数组使用大端长度及大端元素。
-- `CSM_MassDataResolveArgument` 可查询模拟描述所需字节数；`CSM_ConvertArgumentToMassData` 在缓冲不足时返回 `ERR_BUFFER_TOO_SMALL` 和所需大小。缺少类型、重复字段或非法描述返回 `ERR_PARSE`，未知数据类型返回 `ERR_INVALID_ARG`。
+- `CSM_MassDataResolveArgument` 可查询模拟描述所需字节数；`CSM_ConvertArgumentToMassData` 在缓冲不足时返回 `ERR_BUFFER_TOO_SMALL` 和所需大小。缺少类型、其他字段重复或非法描述返回 `ERR_PARSE`，未知数据类型返回 `ERR_INVALID_ARG`。
 - `CSM_MassDataDataTypeString` 保持原有查找 `DataType:` 的行为；普通缓存引用的解析和存储逻辑不变。
 - 若通过 CSM 消息传递，必须保证分号等分隔符经过现有参数转义规则处理后，完整描述能够到达解码入口。
 

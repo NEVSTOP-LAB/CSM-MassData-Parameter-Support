@@ -1,11 +1,15 @@
 # 多语言正弦波示例
 
-`example/5. multi-language/` 提供 C、C# 和 Python 三种正弦波测试实现，用来验证 MassData 在不同语言中的生成、解析和参数计算。每种语言只提供以下两个功能，内部直接调用共享核心 `csm_massdata`：
+`example/multi-language/` 提供 C、C# 和 Python 三种正弦波测试实现，用来验证 MassData 在不同语言中的生成、解析和参数计算。每种语言只提供以下两个功能，内部直接调用共享核心 `csm_massdata`：
 
 - 生成一帧参数可调的正弦波 DBL 数组，写入共享区域并返回带 `DataType:1D DBL` 的 MassData 参数。
 - 读取 MassData 参数中的 DBL 波形，计算并返回正弦波参数与拟合残差。
 
 LabVIEW 侧可通过 CLFN 调用 C DLL、通过 .NET 节点调用 C# DLL、通过 System Exec 调用 Python 模块命令行。生成函数每次调用写入一帧，LabVIEW 可循环调用并在 LabVIEW 中解析返回的参数字符串；验证函数接收 LabVIEW 打包后的 MassData 参数。
+
+## 模拟数据示例
+
+[example/5. Simulate MassData.vi](../example/5.%20Simulate%20MassData.vi) 使用共享核心的模拟描述。`Sine`、`Ramp`、`Pulse`、`Triangle`、`Square`、`Sawtooth` 和 `Noise` 支持数值数组及 Waveform，`Pulse` 还支持 Boolean 数组。模拟描述必须包含 `DataType` 或 `DT`，数据直接生成，不访问共享缓存。语法、默认值和长度查询见 [模拟参数](c-abi.md#模拟参数)；解码 VIM 对模拟描述的缓冲区处理尚未实测。
 
 ## 波形约定
 
@@ -42,7 +46,7 @@ MassData 数据采用 LabVIEW `Flatten To String` 的一维 DBL 数组格式：�
 
 ## 原生 C 功能库
 
-文件位于 [example/5. multi-language/native/](../example/5.%20multi-language/native/)：
+文件位于 [example/multi-language/native/](../example/multi-language/native/)：
 
 - `csm_feature.h`：导出声明与参数约定。
 - `csm_feature.c`：正弦波生成与验证实现。
@@ -72,7 +76,7 @@ Linux 构建时目标输出为 `libcsm_feature.x64.so`（ARM64 为 `libcsm_featu
 
 ## C# 功能程序集
 
-[example/5. multi-language/csharp/CsmFeature](../example/5.%20multi-language/csharp/CsmFeature/) 是直接通过 P/Invoke 调用 `csm_massdata` 的类库，目标框架为 `net48` 与 `net8.0`。公开类为 `CsmFeature.SineFeature`：
+[example/multi-language/csharp/CsmFeature](../example/multi-language/csharp/CsmFeature/) 是直接通过 P/Invoke 调用 `csm_massdata` 的类库，目标框架为 `net48` 与 `net8.0`。公开类为 `CsmFeature.SineFeature`：
 
 ```csharp
 string argument = SineFeature.GenerateSineMassData(
@@ -100,7 +104,7 @@ dotnet build "tests\example\csharp\CsmFeature.Test\CsmFeature.Test.csproj" -c Re
 
 ## Python 功能模块
 
-[example/5. multi-language/python/csm_feature.py](../example/5.%20multi-language/python/csm_feature.py) 直接使用 ctypes 调用 `csm_massdata`，不依赖示例外的绑定模块。模块函数：
+[example/multi-language/python/csm_feature.py](../example/multi-language/python/csm_feature.py) 直接使用 ctypes 调用 `csm_massdata`，不依赖示例外的绑定模块。模块函数：
 
 - `generate_sine_massdata(sample_count, sample_rate, frequency, amplitude, offset, phase) -> str`
 - `verify_sine_massdata(argument, sample_rate) -> list[float]`，返回 `[amplitude, frequency, phase, offset, residual]`
@@ -108,8 +112,8 @@ dotnet build "tests\example\csharp\CsmFeature.Test\CsmFeature.Test.csproj" -c Re
 命令行子命令（供 LabVIEW System Exec 等外部进程调用）：
 
 ```powershell
-python "example\5. multi-language\python\csm_feature.py" generate <sample_count> <sample_rate> <frequency> <amplitude> <offset> <phase>
-python "example\5. multi-language\python\csm_feature.py" verify "<argument>" <sample_rate>
+python "example\multi-language\python\csm_feature.py" generate <sample_count> <sample_rate> <frequency> <amplitude> <offset> <phase>
+python "example\multi-language\python\csm_feature.py" verify "<argument>" <sample_rate>
 ```
 
 `generate` 输出 MassData 参数；`verify` 输出以空格分隔的 `[amplitude, frequency, phase, offset, residual]`。出错时写入标准错误并返回 1。
@@ -142,8 +146,8 @@ python "tests\example\python\test_csm_feature.py"
 
 ```powershell
 python tests\core\test_examples.py `
-  --library example\5. multi-language\python\win64\csm_massdata.x64.dll `
-  --native example\5. multi-language\native\win64\csm_feature.x64.dll `
+  --library example\multi-language\python\win64\csm_massdata.x64.dll `
+  --native example\multi-language\native\win64\csm_feature.x64.dll `
   --csharp-test tests\example\csharp\CsmFeature.Test\bin\Release\net8.0\CsmFeature.Test.x64.dll
 ```
 
@@ -152,8 +156,8 @@ python tests\core\test_examples.py `
 `.github/workflows/publish-core-libraries.yml` 在核心源码或上述示例源码变化时，在 Windows x86/x64 runner 上重新构建各语言产物、运行测试程序，并把核心库和示例产物提交到仓库对应目录：
 
 - `addons/MassData-Parameter/lib/<平台>/`
-- `example/5. multi-language/native/win32/`、`win64/`
-- `example/5. multi-language/csharp/win32/`、`win64/`
-- `example/5. multi-language/python/win32/`、`win64/`
+- `example/multi-language/native/win32/`、`win64/`
+- `example/multi-language/csharp/win32/`、`win64/`
+- `example/multi-language/python/win32/`、`win64/`
 
 示例 DLL 和核心库只在 Windows 上构建并提交；测试程序在临时目录构建运行，不提交。Linux CI 构建临时使用的核心库与原生示例用于测试，不提交 Linux 示例产物。

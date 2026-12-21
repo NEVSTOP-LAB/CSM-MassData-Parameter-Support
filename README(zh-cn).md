@@ -101,7 +101,7 @@ MassData Support 基于以下简单而有效的原理：
 2. 通过 CSM 参数传递机制在模块间传递这些参数
 3. 在接收端使用解码 VI 还原原始数据
 
-共享核心 V2 的解码接口支持模拟描述，例如 `<MassData>Sim:Sine;DataType:1D DBL;Amp:2;Freq:5`；模拟数据直接生成，不访问共享缓存。模拟函数也可直接接收结构化参数。LabVIEW 调用方可从 prototype 获取类型；现有解码 VI 处理模拟描述的行为尚未实测。旧 FGV 不实现模拟功能。类型和默认值见[模拟参数](docs/c-abi.md#模拟参数)。
+共享核心 V2 的解码接口支持模拟描述，例如 `<MassData>Sim:Sine;DataType:1D DBL;Amp:2;Freq:5`；模拟数据直接生成，不访问共享缓存。`Sine`、`Ramp`、`Pulse`、`Triangle`、`Square`、`Sawtooth`、`Noise` 支持数值数组和 Waveform，`Pulse` 还支持 Boolean 数组。`CSM_MassDataResolveArgument` 可查询所需字节数和模拟标志。LabVIEW 调用方可从 prototype 获取必需的数据类型；现有解码 VI 处理模拟描述的行为尚未实测。旧 FGV 不实现模拟功能。类型和默认值见[模拟参数](docs/c-abi.md#模拟参数)。
 
 ## 示例
 
@@ -111,7 +111,8 @@ MassData Support 基于以下简单而有效的原理：
 2. 在前面板显示 MassData 缓存状态
 3. 在非 CSM 框架中使用 MassData
 4. 在 CSM 框架中使用 MassData
-5. 与 C/C++、C#、Python 共享 MassData（[说明](docs/examples.md)）
+5. 模拟 MassData（[参数](docs/c-abi.md#模拟参数)）
+6. 与 C/C++、C#、Python 共享 MassData（[说明](docs/examples.md)）
 
 ## 开发环境
 

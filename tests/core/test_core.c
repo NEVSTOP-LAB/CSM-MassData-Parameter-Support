@@ -701,6 +701,14 @@ static int test_simulated_reference_dispatch(void)
 {
     const char *argument = "<MassData>Sim:Ramp;DataType:1D I32;Cnt:3;Start:1;Inc:2";
     const unsigned char expected[] = {0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0, 5};
+    static const char *const duplicate_types[] = {
+        "<MassData>Sim:Ramp;DT:1D I32;DataType:Waveform;Cnt:3;Start:1;Inc:2",
+        "<MassData>Sim:Ramp;DataType:1D I32;dt:1D DBL;Cnt:3;Start:1;Inc:2",
+        "<MassData>Sim:Ramp;DT:1D I32;DT:1D DBL;Cnt:3;Start:1;Inc:2",
+        "<MassData>Sim:Ramp;DataType:1D I32;datatype:1D DBL;Cnt:3;Start:1;Inc:2",
+        "<MassData>Sim:Ramp;DataType:1D I32;DT:;Cnt:3;Start:1;Inc:2",
+        "<MassData>Sim:Ramp;DT:1D I32;DataType:unrecognized type longer than the type buffer;Cnt:3;Start:1;Inc:2"
+    };
     static const struct {
         const char *argument;
         size_t expected_size;
@@ -713,6 +721,11 @@ static int test_simulated_reference_dispatch(void)
         {"<MassData>Sim:Ramp;DT:1D SGL;Cnt:3", 16u},
         {"<MassData>Sim:Pulse;DT:1D Boolean;Cnt:0", 4u},
         {"<MassData>Sim:Pulse;DT:1D Boolean;Cnt:6", 10u},
+        {"<MassData>Sim:Triangle;DT:Waveform;Cnt:2", 73u},
+        {"<MassData>Sim:Square;DT:1D SGL;Cnt:3", 16u},
+        {"<MassData>Sim:Sawtooth;DT:1D U16;Cnt:3", 10u},
+        {"<MassData>Sim:Noise;DT:1D DBL;Cnt:0;Seed:0", 4u},
+        {"<MassData>Sim:Noise;DT:Waveform;Cnt:3;SR:1e-307", 81u},
         {"<MassData>Sim:Ramp;DT:1D I8;Cnt:1000000", 1000004u}
     };
     unsigned char output[sizeof(expected)];
@@ -752,7 +765,18 @@ static int test_simulated_reference_dispatch(void)
     CHECK(is_simulated == 7u);
     CHECK(CSM_MassDataResolveArgument("", &size, &is_simulated) == CSM_MASSDATA_OK);
     CHECK(size == 0u && is_simulated == 0u);
-        CHECK(CSM_MassDataResolveArgument("<MassData>Sim:Ramp;DataType:1D I32;DT:1D I32", &size, NULL) ==
+        for (index = 0; index < sizeof(duplicate_types) / sizeof(duplicate_types[0]); ++index) {
+          CHECK(CSM_MassDataResolveArgument(duplicate_types[index], &size, &is_simulated) == CSM_MASSDATA_OK);
+          CHECK(size == sizeof(expected) && is_simulated == 1u);
+          CHECK(CSM_ConvertArgumentToMassData(duplicate_types[index], output, sizeof(output), &size) ==
+              CSM_MASSDATA_OK);
+          CHECK(size == sizeof(expected) && memcmp(output, expected, size) == 0);
+        }
+        CHECK(CSM_MassDataResolveArgument("<MassData>Sim:Ramp;DT:unknown;DataType:1D I32", &size, NULL) ==
+            CSM_MASSDATA_ERR_INVALID_ARG);
+        CHECK(CSM_MassDataResolveArgument("<MassData>Sim:Ramp;DT:;DataType:1D I32", &size, NULL) ==
+            CSM_MASSDATA_ERR_PARSE);
+        CHECK(CSM_MassDataResolveArgument("<MassData>Sim:Ramp;DT:1D I32;Cnt:1;Count:2", &size, NULL) ==
             CSM_MASSDATA_ERR_PARSE);
     return 0;
 }
@@ -937,6 +961,45 @@ static int test_simulated_values(void)
                                         output, sizeof(output), &size) == CSM_MASSDATA_OK);
     CHECK(size == 73u && memcmp(output + 24u, "\0\0\0\2\x3f\xf0\0\0\0\0\0\0"
                                                "\0\0\0\0\0\0\0\0", 20u) == 0);
+    CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Triangle;DT:1D I32;Cnt:4;Freq:1;SR:4",
+                                        output, sizeof(output), &size) == CSM_MASSDATA_OK);
+    CHECK(size == 20u && memcmp(output, "\0\0\0\4\xff\xff\xff\xff\0\0\0\0"
+                                        "\0\0\0\1\0\0\0\0", 20u) == 0);
+    CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Square;DT:1D I32;Cnt:4;Freq:1;SR:4",
+                                        output, sizeof(output), &size) == CSM_MASSDATA_OK);
+    CHECK(size == 20u && memcmp(output, "\0\0\0\4\0\0\0\1\0\0\0\1"
+                                        "\xff\xff\xff\xff\xff\xff\xff\xff", 20u) == 0);
+    CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Square;DT:1D I32;Cnt:4;Freq:-1;SR:4",
+                                        output, sizeof(output), &size) == CSM_MASSDATA_OK);
+    CHECK(size == 20u && memcmp(output, "\0\0\0\4\0\0\0\1\xff\xff\xff\xff"
+                                        "\xff\xff\xff\xff\0\0\0\1", 20u) == 0);
+    CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Sawtooth;DT:1D I32;Cnt:4;Freq:1;SR:4",
+                                        output, sizeof(output), &size) == CSM_MASSDATA_OK);
+    CHECK(size == 20u && memcmp(output, "\0\0\0\4\xff\xff\xff\xff\xff\xff\xff\xff"
+                                        "\0\0\0\0\0\0\0\1", 20u) == 0);
+    {
+        unsigned char previous[128];
+        size_t sample;
+        CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Noise;DT:1D DBL;Cnt:4;Seed:7;Amp:2;Off:3",
+                                            output, sizeof(output), &size) == CSM_MASSDATA_OK);
+        CHECK(size == 36u);
+        CHECK(memcmp(output + 4u, "\x3f\xff\x48\x2f\x6e\x80\0\0", 8u) == 0);
+        for (sample = 0; sample < 4u; ++sample) {
+            uint64_t bits = 0u;
+            double value;
+            size_t byte;
+            for (byte = 0; byte < 8u; ++byte) bits = (bits << 8) | output[4u + sample * 8u + byte];
+            memcpy(&value, &bits, sizeof(value));
+            CHECK(value >= 1.0 && value < 5.0);
+        }
+        memcpy(previous, output, size);
+        CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Noise;DT:1D DBL;Cnt:4;Seed:7;Amp:2;Off:3",
+                                            output, sizeof(output), &size) == CSM_MASSDATA_OK);
+        CHECK(size == 36u && memcmp(previous, output, size) == 0);
+        CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Noise;DT:1D DBL;Cnt:4;Seed:8;Amp:2;Off:3",
+                                            output, sizeof(output), &size) == CSM_MASSDATA_OK);
+        CHECK(size == 36u && memcmp(previous, output, size) != 0);
+    }
         CHECK(CSM_ConvertArgumentToMassData(sine, output, sizeof(output), &size) == CSM_MASSDATA_OK);
     CHECK(size == 73u);
     CHECK(memcmp(output, "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 16u) == 0);
@@ -968,7 +1031,13 @@ static int test_simulated_errors(void)
         "<MassData>Sim:Sine;DT:Waveform;Cnt:1.5", "<MassData>Sim:Sine;DT:Waveform;Amp:",
         "<MassData>Sim:Pulse;DT:1D Boolean;Period:0", "<MassData>Sim:Pulse;DT:1D Boolean;Per:5;Hi:6",
         "<MassData>Sim:Pulse;DT:Waveform;SR:0", "<MassData>Sim:Pulse;DT:1D DBL;SR:1000",
-        "<MassData>Sim:Pulse;DT:1D Boolean;Freq:1", "<MassData>Sim:Sine;DT:Waveform;"
+        "<MassData>Sim:Pulse;DT:1D Boolean;Freq:1", "<MassData>Sim:Sine;DT:Waveform;",
+        "<MassData>Sim:Triangle;DT:1D Boolean", "<MassData>Sim:Square;DT:1D DBL;SR:0",
+        "<MassData>Sim:Sawtooth;DT:1D DBL;Seed:1", "<MassData>Sim:Noise;DT:1D Boolean",
+        "<MassData>Sim:Noise;DT:1D DBL;Freq:1", "<MassData>Sim:Noise;DT:1D DBL;Ph:0",
+        "<MassData>Sim:Noise;DT:1D DBL;Seed:-1", "<MassData>Sim:Noise;DT:1D DBL;Seed:4294967296",
+        "<MassData>Sim:Noise;DT:1D DBL;Seed:1.5", "<MassData>Sim:Noise;DT:1D DBL;Seed:1;Sd:2",
+        "<MassData>Sim:Noise;DT:Waveform;SR:0", "<MassData>Sim:Noise;DT:1D DBL;SR:1000"
     };
     size_t index;
     size_t size;

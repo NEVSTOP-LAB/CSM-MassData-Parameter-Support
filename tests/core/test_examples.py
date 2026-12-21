@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-EXAMPLE_DIR = ROOT / "example" / "5. multi-language"
+EXAMPLE_DIR = ROOT / "example" / "multi-language"
 PYTHON_DIR = EXAMPLE_DIR / "python"
 
 DEFAULT_CASE = (512, 1000.0, 37.5, 2.25, -0.75, 0.4)

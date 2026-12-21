@@ -14,8 +14,8 @@
 `csm-massdata pythonnode example.vi` 通过 System Exec 调用以下子命令：
 
 ```powershell
-python "example\5. multi-language\python\csm_feature.py" generate <sample_count> <sample_rate> <frequency> <amplitude> <offset> <phase>
-python "example\5. multi-language\python\csm_feature.py" verify "<argument>" <sample_rate>
+python "example\multi-language\python\csm_feature.py" generate <sample_count> <sample_rate> <frequency> <amplitude> <offset> <phase>
+python "example\multi-language\python\csm_feature.py" verify "<argument>" <sample_rate>
 ```
 
 - `generate` 向标准输出写入 MassData 参数字符串。

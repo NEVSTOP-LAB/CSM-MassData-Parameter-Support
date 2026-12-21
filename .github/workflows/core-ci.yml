@@ -11,7 +11,7 @@ on:
       - 'addons/MassData-Parameter/lib/linux64/**'
       - 'addons/MassData-Parameter/lib/linux-arm64/**'
       - 'addons/MassData-Parameter/lib/nilinuxrt64/**'
-      - 'example/5. multi-language/**'
+      - 'example/multi-language/**'
       - '.github/workflows/core-ci.yml'
   pull_request:
     paths:
@@ -21,7 +21,7 @@ on:
       - 'addons/MassData-Parameter/lib/linux64/**'
       - 'addons/MassData-Parameter/lib/linux-arm64/**'
       - 'addons/MassData-Parameter/lib/nilinuxrt64/**'
-      - 'example/5. multi-language/**'
+      - 'example/multi-language/**'
       - '.github/workflows/core-ci.yml'
   workflow_dispatch:
 

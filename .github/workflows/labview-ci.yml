@@ -46,7 +46,7 @@ jobs:
           $lvExe = 'C:\Program Files (x86)\National Instruments\LabVIEW 2017\LabVIEW.exe'
           $lockedDlls = @(
             (Join-Path $env:GITHUB_WORKSPACE 'addons\MassData-Parameter\lib\win32\csm_massdata.x86.dll'),
-            (Join-Path $env:GITHUB_WORKSPACE 'example\5. multi-language\csharp\win32\net48\csm_massdata.x86.dll')
+            (Join-Path $env:GITHUB_WORKSPACE 'example\multi-language\csharp\win32\net48\csm_massdata.x86.dll')
           )
           Get-Process -Name LabVIEW -ErrorAction SilentlyContinue | ForEach-Object {
             $path = $_.Path

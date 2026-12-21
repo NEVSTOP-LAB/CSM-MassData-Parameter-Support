@@ -3,9 +3,9 @@
 ## 组成
 
 - `core/`：共享核心和 C 接口。
-- `example/5. multi-language/native/`：C 正弦波测试库 `csm_feature`、头文件与 Windows x86/x64 产物。
-- `example/5. multi-language/csharp/`：C# 正弦波测试库 `CsmFeature` 与 Windows x86/x64 的 `net48`/`net8.0` 产物。
-- `example/5. multi-language/python/`：Python 正弦波测试模块 `csm_feature.py` 与 Windows x86/x64 核心库。
+- `example/multi-language/native/`：C 正弦波测试库 `csm_feature`、头文件与 Windows x86/x64 产物。
+- `example/multi-language/csharp/`：C# 正弦波测试库 `CsmFeature` 与 Windows x86/x64 的 `net48`/`net8.0` 产物。
+- `example/multi-language/python/`：Python 正弦波测试模块 `csm_feature.py` 与 Windows x86/x64 核心库。
 - `tests/core/`：原生、Python、C# 和 LabVIEW 测试。
 - `tests/core/python/csm_massdata.py`：核心 Python 测试和基准使用的包装模块。
 - `tests/core/csharp/CsmMassData/`：核心 C# 测试和基准使用的包装类库。
@@ -43,9 +43,9 @@ cmake --build build/core --config Release --target csm_feature test_csm_feature
 推送修改核心源码、发布检查使用的测试、工作流配置或多语言示例源码的提交时，GitHub Actions 在对应 runner 上构建并测试核心库和示例产物。全部构建成功后，工作流把产物提交到同一分支：
 
 - 核心库与公开头文件：`addons/MassData-Parameter/lib/`。
-- Windows x86/x64 原生示例：`example/5. multi-language/native/win32|win64/`。
-- Windows x86/x64 C# 示例：`example/5. multi-language/csharp/win32|win64/net48|net8.0/`。
-- Windows x86/x64 Python 核心库：`example/5. multi-language/python/win32/csm_massdata.x86.dll`、`win64/csm_massdata.x64.dll`。
+- Windows x86/x64 原生示例：`example/multi-language/native/win32|win64/`。
+- Windows x86/x64 C# 示例：`example/multi-language/csharp/win32|win64/net48|net8.0/`。
+- Windows x86/x64 Python 核心库：`example/multi-language/python/win32/csm_massdata.x86.dll`、`win64/csm_massdata.x64.dll`。
 
 Windows runner 还会在临时目录构建并运行各语言测试程序，不提交测试程序产物；Linux runner 只构建并测试核心库，不提交 Linux 示例产物。工作流使用 GitHub 自动提供的 `GITHUB_TOKEN`，需要仓库允许其写入内容；受保护分支还需要允许该令牌推送。工作流使用 `GITHUB_TOKEN` 推送的提交不会触发其他依赖 `push` 的 GitHub Actions 工作流。
 
@@ -168,8 +168,8 @@ python tests\core\test_multiprocess.py --a build\win32\mp_a.exe --b build\win64\
 
 ```powershell
 python tests\core\test_examples.py `
-  --library example\5. multi-language\python\win64\csm_massdata.x64.dll `
-  --native example\5. multi-language\native\win64\csm_feature.x64.dll `
+  --library example\multi-language\python\win64\csm_massdata.x64.dll `
+  --native example\multi-language\native\win64\csm_feature.x64.dll `
   --csharp-test tests\example\csharp\CsmFeature.Test\bin\Release\net8.0\CsmFeature.Test.x64.dll
 ```
 

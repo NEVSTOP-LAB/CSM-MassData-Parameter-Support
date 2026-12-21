@@ -14,7 +14,10 @@ _Static_assert(sizeof(float) == sizeof(uint32_t) && FLT_MANT_DIG == 24,
                "Simulation requires IEEE 754 binary32");
 
 typedef int32_t csm_massdata_sim_mode_t;
-enum { CSM_SIM_SINE, CSM_SIM_RAMP, CSM_SIM_PULSE };
+enum {
+    CSM_SIM_SINE, CSM_SIM_RAMP, CSM_SIM_PULSE,
+    CSM_SIM_TRIANGLE, CSM_SIM_SQUARE, CSM_SIM_SAWTOOTH, CSM_SIM_NOISE
+};
 
 typedef int32_t csm_sim_type_t;
 enum {
@@ -35,7 +38,7 @@ typedef struct csm_sim_config_s {
     csm_sim_type_t type;
     double amplitude, frequency, phase, offset, sample_rate;
     csm_massdata_sim_number_t start, step;
-    uint32_t count, period, high;
+    uint32_t count, period, high, seed;
 } csm_sim_config_t;
 
 static int csm_sim_equal(const char *text, size_t length, const char *expected)
@@ -178,7 +181,7 @@ static int csm_sim_tag(const char *begin, size_t length)
         {"DataType", "DT"}, {"Amplitude", "Amp"}, {"Frequency", "Freq"},
         {"Phase", "Ph"}, {"Offset", "Off"}, {"SampleRate", "SR"},
         {"Count", "Cnt"}, {"Start", "St"}, {"Step", "Inc"},
-        {"Period", "Per"}, {"High", "Hi"}
+        {"Period", "Per"}, {"High", "Hi"}, {"Seed", "Sd"}
     };
     size_t index;
     for (index = 0; index < sizeof(names) / sizeof(names[0]); ++index) {
@@ -215,7 +218,7 @@ static int csm_sim_integer_type(csm_sim_type_t type)
 static csm_massdata_status_t csm_sim_validate(const csm_sim_config_t *config)
 {
     double last;
-    if (config->mode < CSM_SIM_SINE || config->mode > CSM_SIM_PULSE ||
+    if (config->mode < CSM_SIM_SINE || config->mode > CSM_SIM_NOISE ||
         config->type < CSM_SIM_WAVEFORM || config->type > CSM_SIM_BOOLEAN ||
         config->count > CSM_SIM_MAX_COUNT ||
         (config->start.is_integer != 0 && config->start.is_integer != 1) ||
@@ -230,17 +233,21 @@ static csm_massdata_status_t csm_sim_validate(const csm_sim_config_t *config)
                isfinite(1.0 / config->sample_rate))) ? CSM_MASSDATA_OK : CSM_MASSDATA_ERR_INVALID_ARG;
     }
     if (config->type == CSM_SIM_BOOLEAN) return CSM_MASSDATA_ERR_INVALID_ARG;
-    if (config->mode == CSM_SIM_SINE) {
-        if (!isfinite(config->amplitude) || !isfinite(config->frequency) ||
-            !isfinite(config->phase) || !isfinite(config->offset) ||
-            !isfinite(config->sample_rate) || config->sample_rate <= 0.0 ||
-            !isfinite(1.0 / config->sample_rate) ||
+    if (config->mode != CSM_SIM_RAMP) {
+        if (!isfinite(config->amplitude) || !isfinite(config->offset) ||
             fabs(config->offset) > DBL_MAX - fabs(config->amplitude) ||
-            !isfinite(config->frequency / config->sample_rate) ||
-            !isfinite(config->phase + 6.2831853071795864769 *
-                      (config->frequency / config->sample_rate) * (double)config->count) ||
             (config->type == CSM_SIM_SGL &&
              fabs(config->offset) > (double)FLT_MAX - fabs(config->amplitude)))
+            return CSM_MASSDATA_ERR_INVALID_ARG;
+        if ((config->mode != CSM_SIM_NOISE || config->type == CSM_SIM_WAVEFORM) &&
+            (!isfinite(config->sample_rate) || config->sample_rate <= 0.0 ||
+             !isfinite(1.0 / config->sample_rate)))
+            return CSM_MASSDATA_ERR_INVALID_ARG;
+        if (config->mode != CSM_SIM_NOISE &&
+            (!isfinite(config->frequency) || !isfinite(config->phase) ||
+             !isfinite(config->frequency / config->sample_rate) ||
+             !isfinite(config->phase + 6.2831853071795864769 *
+                       (config->frequency / config->sample_rate) * (double)config->count)))
             return CSM_MASSDATA_ERR_INVALID_ARG;
         return CSM_MASSDATA_OK;
     }
@@ -276,7 +283,7 @@ static csm_massdata_status_t csm_sim_extract_type(const char *argument, char *ty
         key_end = separator;
         csm_sim_trim(&begin, &key_end);
         if (csm_sim_tag(begin, (size_t)(key_end - begin)) != 0) continue;
-        if (found) return CSM_MASSDATA_ERR_PARSE;
+        if (found) continue;
         value_begin = separator + 1;
         value_end = end;
         csm_sim_trim(&value_begin, &value_end);
@@ -304,6 +311,10 @@ static csm_massdata_status_t csm_sim_parse(const char *argument, const char *req
     if (csm_sim_equal(begin, (size_t)(mode_end - begin), "Sine")) config->mode = CSM_SIM_SINE;
     else if (csm_sim_equal(begin, (size_t)(mode_end - begin), "Ramp")) config->mode = CSM_SIM_RAMP;
     else if (csm_sim_equal(begin, (size_t)(mode_end - begin), "Pulse")) config->mode = CSM_SIM_PULSE;
+    else if (csm_sim_equal(begin, (size_t)(mode_end - begin), "Triangle")) config->mode = CSM_SIM_TRIANGLE;
+    else if (csm_sim_equal(begin, (size_t)(mode_end - begin), "Square")) config->mode = CSM_SIM_SQUARE;
+    else if (csm_sim_equal(begin, (size_t)(mode_end - begin), "Sawtooth")) config->mode = CSM_SIM_SAWTOOTH;
+    else if (csm_sim_equal(begin, (size_t)(mode_end - begin), "Noise")) config->mode = CSM_SIM_NOISE;
     else return CSM_MASSDATA_ERR_PARSE;
     if (requested_type != NULL) {
         int type;
@@ -327,6 +338,7 @@ static csm_massdata_status_t csm_sim_parse(const char *argument, const char *req
     config->step.is_integer = 1;
     config->period = 100u;
     config->high = 50u;
+    config->seed = 1u;
     while (*end == ';') {
         const char *separator;
         const char *key_end;
@@ -345,7 +357,11 @@ static csm_massdata_status_t csm_sim_parse(const char *argument, const char *req
         value_end = end;
         csm_sim_trim(&value_begin, &value_end);
         tag = csm_sim_tag(begin, (size_t)(key_end - begin));
-        if (tag < 0 || (seen & (1u << tag)) != 0u) return CSM_MASSDATA_ERR_PARSE;
+        if (tag < 0) return CSM_MASSDATA_ERR_PARSE;
+        if ((seen & (1u << tag)) != 0u) {
+            if (tag == 0) continue;
+            return CSM_MASSDATA_ERR_PARSE;
+        }
         seen |= 1u << tag;
         if (tag == 0) {
             if (!csm_sim_equal(value_begin, (size_t)(value_end - value_begin), requested_type))
@@ -362,12 +378,14 @@ static csm_massdata_status_t csm_sim_parse(const char *argument, const char *req
         case 6:
         case 9:
         case 10:
+        case 11:
             if (number < 0.0 || number > (tag == 6 ? CSM_SIM_MAX_COUNT : UINT32_MAX) ||
                 floor(number) != number)
                 return CSM_MASSDATA_ERR_PARSE;
             if (tag == 6) config->count = (uint32_t)number;
             else if (tag == 9) config->period = (uint32_t)number;
-            else config->high = (uint32_t)number;
+            else if (tag == 10) config->high = (uint32_t)number;
+            else config->seed = (uint32_t)number;
             break;
         case 7:
             config->start.value = number;
@@ -382,14 +400,18 @@ static csm_massdata_status_t csm_sim_parse(const char *argument, const char *req
         default: return CSM_MASSDATA_ERR_PARSE;
         }
     }
-    if (config->mode == CSM_SIM_SINE) {
+    if (config->mode == CSM_SIM_SINE || config->mode == CSM_SIM_TRIANGLE ||
+        config->mode == CSM_SIM_SQUARE || config->mode == CSM_SIM_SAWTOOTH) {
         allowed = 0x7fu;
     } else if (config->mode == CSM_SIM_RAMP) {
         allowed = 1u | (1u << 5) | (1u << 6) | (1u << 7) | (1u << 8);
         if (config->type != CSM_SIM_WAVEFORM && (seen & (1u << 5)) != 0u)
             return CSM_MASSDATA_ERR_PARSE;
-    } else {
+    } else if (config->mode == CSM_SIM_PULSE) {
         allowed = 1u | (1u << 6) | (1u << 9) | (1u << 10);
+        if (config->type == CSM_SIM_WAVEFORM) allowed |= 1u << 5;
+    } else {
+        allowed = 1u | (1u << 1) | (1u << 4) | (1u << 6) | (1u << 11);
         if (config->type == CSM_SIM_WAVEFORM) allowed |= 1u << 5;
     }
     if ((seen & ~allowed) != 0u) return CSM_MASSDATA_ERR_PARSE;
@@ -479,6 +501,7 @@ static void csm_sim_generate(const csm_sim_config_t *config, unsigned char *outp
     size_t element_size = csm_sim_element_size(config->type);
     int is_integer = csm_sim_integer_type(config->type);
     int is_signed = config->type >= CSM_SIM_I8 && config->type <= CSM_SIM_I64;
+    uint32_t noise_state = config->seed;
     double angle_step = config->mode == CSM_SIM_SINE ?
         6.2831853071795864769 * (config->frequency / config->sample_rate) : 0.0;
     if (config->type == CSM_SIM_WAVEFORM) {
@@ -489,11 +512,26 @@ static void csm_sim_generate(const csm_sim_config_t *config, unsigned char *outp
     csm_sim_write_be(output + position, config->count, 4u);
     position += 4u;
     for (index = 0; index < config->count; ++index) {
-        double value = config->mode == CSM_SIM_PULSE ?
-            (double)(index % config->period < config->high) :
-            config->mode == CSM_SIM_SINE ?
-                config->offset + config->amplitude * sin(config->phase + angle_step * index) :
-                config->start.value + (double)index * config->step.value;
+        double value;
+        if (config->mode == CSM_SIM_PULSE) {
+            value = (double)(index % config->period < config->high);
+        } else if (config->mode == CSM_SIM_RAMP) {
+            value = config->start.value + (double)index * config->step.value;
+        } else if (config->mode == CSM_SIM_SINE) {
+            value = config->offset + config->amplitude * sin(config->phase + angle_step * index);
+        } else if (config->mode == CSM_SIM_NOISE) {
+            noise_state = noise_state * UINT32_C(1664525) + UINT32_C(1013904223);
+            value = config->offset + config->amplitude * ((double)noise_state / 2147483648.0 - 1.0);
+        } else {
+            double cycle = fmod(config->phase / 6.2831853071795864769 +
+                                (config->frequency / config->sample_rate) * index, 1.0);
+            double shape;
+            if (cycle < 0.0) cycle += 1.0;
+            if (config->mode == CSM_SIM_TRIANGLE) shape = 1.0 - 4.0 * fabs(cycle - 0.5);
+            else if (config->mode == CSM_SIM_SQUARE) shape = cycle < 0.5 ? 1.0 : -1.0;
+            else shape = 2.0 * cycle - 1.0;
+            value = config->offset + config->amplitude * shape;
+        }
         if (config->type == CSM_SIM_BOOLEAN) {
             output[position++] = (unsigned char)value;
         } else {

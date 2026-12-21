@@ -9,10 +9,10 @@ on:
       - 'core/include/**'
       - 'core/CMakeLists.txt'
       - 'tests/**'
-      - 'example/5. multi-language/native/csm_feature.c'
-      - 'example/5. multi-language/native/csm_feature.h'
-      - 'example/5. multi-language/csharp/CsmFeature/**'
-      - 'example/5. multi-language/python/csm_feature.py'
+      - 'example/multi-language/native/csm_feature.c'
+      - 'example/multi-language/native/csm_feature.h'
+      - 'example/multi-language/csharp/CsmFeature/**'
+      - 'example/multi-language/python/csm_feature.py'
       - 'scripts/**'
       - '.github/workflows/publish-core-libraries.yml'
 
@@ -53,10 +53,10 @@ jobs:
               tests \
               scripts \
               .github/workflows/publish-core-libraries.yml \
-              'example/5. multi-language/native/csm_feature.c' \
-              'example/5. multi-language/native/csm_feature.h' \
-              'example/5. multi-language/csharp/CsmFeature' \
-              'example/5. multi-language/python/csm_feature.py' || \
+              'example/multi-language/native/csm_feature.c' \
+              'example/multi-language/native/csm_feature.h' \
+              'example/multi-language/csharp/CsmFeature' \
+              'example/multi-language/python/csm_feature.py' || \
              ! git cat-file -e "$base:.github/workflows/publish-core-libraries.yml" 2>/dev/null; then
             echo 'publish=true' >> "$GITHUB_OUTPUT"
           fi
@@ -162,8 +162,8 @@ jobs:
           $dir = "${{ matrix.directory }}"
           $platform = if ($arch -eq 'Win32') { 'x86' } else { 'x64' }
           $tag = "${{ matrix.arch_tag }}"
-          $nativeOut = "example/5. multi-language/native/$dir"
-          $pythonOut = "example/5. multi-language/python/$dir"
+          $nativeOut = "example/multi-language/native/$dir"
+          $pythonOut = "example/multi-language/python/$dir"
           New-Item -ItemType Directory -Force -Path $nativeOut, $pythonOut | Out-Null
 
           $runtime = (Get-ChildItem build/core -Recurse -Filter "csm_massdata.$tag.dll" | Select-Object -First 1).FullName
@@ -179,13 +179,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           foreach ($tfm in @('net48', 'net8.0')) {
-            $stage = "example/5. multi-language/csharp/$dir/$tfm"
+            $stage = "example/multi-language/csharp/$dir/$tfm"
             New-Item -ItemType Directory -Force -Path $stage | Out-Null
             foreach ($pattern in @('CsmFeature.dll', 'CsmFeature.LabView*.dll', 'CsmFeature.CSharp*.dll',
                 'CsmFeature.CSharp*.deps.json', 'CsmFeature.Test.*', 'csm_massdata.*.dll')) {
               Remove-Item -ErrorAction SilentlyContinue -Path (Join-Path $stage $pattern)
             }
-            dotnet build "example/5. multi-language/csharp/CsmFeature/CsmFeature.csproj" -c Release -f $tfm "-p:PlatformTarget=$platform" -o "$stage" -t:Rebuild --nologo
+            dotnet build "example/multi-language/csharp/CsmFeature/CsmFeature.csproj" -c Release -f $tfm "-p:PlatformTarget=$platform" -o "$stage" -t:Rebuild --nologo
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             Remove-Item -ErrorAction SilentlyContinue -Path (Join-Path $stage '*.pdb')
             Copy-Item -Force -Path $runtime -Destination $stage
@@ -210,7 +210,7 @@ jobs:
         run: |
           python scripts/check_windows_runtime_deps.py `
             "package/${{ matrix.directory }}/csm_massdata.${{ matrix.arch_tag }}.dll" `
-            "example/5. multi-language/native/${{ matrix.directory }}/csm_feature.${{ matrix.arch_tag }}.dll"
+            "example/multi-language/native/${{ matrix.directory }}/csm_feature.${{ matrix.arch_tag }}.dll"
 
       - name: Test example formats (Windows)
         if: runner.os == 'Windows'
@@ -222,8 +222,8 @@ jobs:
           $platform = if ($arch -eq 'Win32') { 'x86' } else { 'x64' }
           $csharpTest = Join-Path $env:RUNNER_TEMP "csm-csharp-$platform-net48/CsmFeature.Test.$platform.exe"
           python tests/core/test_examples.py `
-            --library "example/5. multi-language/native/$dir/csm_massdata.$tag.dll" `
-            --native "example/5. multi-language/native/$dir/csm_feature.$tag.dll" `
+            --library "example/multi-language/native/$dir/csm_massdata.$tag.dll" `
+            --native "example/multi-language/native/$dir/csm_feature.$tag.dll" `
             --csharp-test "$csharpTest"
 
       - name: Package example artifacts (Windows)
@@ -232,9 +232,9 @@ jobs:
         run: |
           dir='${{ matrix.directory }}'
           tar -cf "${{ matrix.name }}-examples.tar" \
-            "example/5. multi-language/native/$dir" \
-            "example/5. multi-language/csharp/$dir" \
-            "example/5. multi-language/python/$dir"
+            "example/multi-language/native/$dir" \
+            "example/multi-language/csharp/$dir" \
+            "example/multi-language/python/$dir"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -280,10 +280,10 @@ jobs:
               tests \
               scripts \
               .github/workflows/publish-core-libraries.yml \
-              'example/5. multi-language/native/csm_feature.c' \
-              'example/5. multi-language/native/csm_feature.h' \
-              'example/5. multi-language/csharp/CsmFeature' \
-              'example/5. multi-language/python/csm_feature.py'; then
+              'example/multi-language/native/csm_feature.c' \
+              'example/multi-language/native/csm_feature.h' \
+              'example/multi-language/csharp/CsmFeature' \
+              'example/multi-language/python/csm_feature.py'; then
             echo 'Sources changed since this build; skipping outdated artifacts.'
             exit 0
           fi
@@ -291,18 +291,18 @@ jobs:
             tar -xf "$archive" -C addons/MassData-Parameter/lib
           done
           rm -rf \
-            "example/5. multi-language/native/win32" "example/5. multi-language/native/win64" \
-            "example/5. multi-language/csharp/win32" "example/5. multi-language/csharp/win64" \
-            "example/5. multi-language/python/win32" "example/5. multi-language/python/win64"
+            "example/multi-language/native/win32" "example/multi-language/native/win64" \
+            "example/multi-language/csharp/win32" "example/multi-language/csharp/win64" \
+            "example/multi-language/python/win32" "example/multi-language/python/win64"
           for archive in example-artifacts/*.tar; do
             tar -xf "$archive" -C .
           done
           git add addons/MassData-Parameter/lib/include/csm_massdata.h \
             addons/MassData-Parameter/lib/win32 addons/MassData-Parameter/lib/win64 \
             addons/MassData-Parameter/lib/linux64 addons/MassData-Parameter/lib/linux-arm64 \
-            "example/5. multi-language/native/win32" "example/5. multi-language/native/win64" \
-            "example/5. multi-language/csharp/win32" "example/5. multi-language/csharp/win64" \
-            "example/5. multi-language/python/win32" "example/5. multi-language/python/win64"
+            "example/multi-language/native/win32" "example/multi-language/native/win64" \
+            "example/multi-language/csharp/win32" "example/multi-language/csharp/win64" \
+            "example/multi-language/python/win32" "example/multi-language/python/win64"
           if git diff --cached --quiet; then
             echo 'Libraries and examples are unchanged.'
             exit 0
