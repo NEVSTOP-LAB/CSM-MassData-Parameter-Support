@@ -61,6 +61,10 @@ static int load_library(const char *path, library_api_t *api)
     api->read = (read_function_t)LOAD_SYMBOL("CSM_ConvertArgumentToMassData");
     api->status = (status_function_t)LOAD_SYMBOL("CSM_MassDataParameterStatus");
     api->config = (config_function_t)LOAD_SYMBOL("CSM_ConfigMassDataParameterCacheSize");
+    if (LOAD_SYMBOL("CSM_SimulateMassData") != NULL) {
+        fprintf(stderr, "internal simulation function is exported\n");
+        return 0;
+    }
 #undef LOAD_SYMBOL
     return api->write != NULL && api->read != NULL && api->status != NULL && api->config != NULL;
 }

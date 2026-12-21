@@ -665,43 +665,35 @@ static int test_errors_and_empty(void)
 static int test_simulated_explicit_data_type(void)
 {
     const char *argument = "<MassData>Sim:Sine;Cnt:2;Freq:0;Off:3";
-    csm_massdata_sim_parameters_t parameters = {0};
+    const char *labview_argument = "<MassData>Sim:Sine;DataType:1D Double Float;Cnt:2;Freq:0;Off:3";
     unsigned char output[128];
+    unsigned char labview_output[128];
+    unsigned char is_simulated = 0u;
     size_t size = 0;
+    size_t labview_size = 0;
 
-    parameters.mode = CSM_SIM_SINE;
-    parameters.type = CSM_SIM_DBL;
-    parameters.count = 2u;
-    parameters.sample_rate = 1000.0;
-    parameters.offset = 3.0;
-    CHECK(CSM_SimulateMassData(&parameters, NULL, 0, &size) == CSM_MASSDATA_ERR_BUFFER_TOO_SMALL);
+    CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Sine;DT:1D DBL;Cnt:2;Freq:0;Off:3",
+                                        NULL, 0, &size) == CSM_MASSDATA_ERR_BUFFER_TOO_SMALL);
     CHECK(size == 20u);
-    CHECK(CSM_SimulateMassData(&parameters, output, sizeof(output), &size) ==
-        CSM_MASSDATA_OK && size == 20u);
-    parameters.type = CSM_SIM_WAVEFORM;
-    CHECK(CSM_SimulateMassData(&parameters, output, sizeof(output), &size) ==
-        CSM_MASSDATA_OK && size == 73u);
-    parameters.type = CSM_SIM_I32;
-    CHECK(CSM_SimulateMassData(&parameters, output, sizeof(output), &size) ==
-        CSM_MASSDATA_OK && size == 12u);
-    parameters.type = -1;
-    CHECK(CSM_SimulateMassData(&parameters, output, sizeof(output), &size) ==
-          CSM_MASSDATA_ERR_INVALID_ARG);
-        parameters.type = CSM_SIM_DBL;
-        parameters.sample_rate = 0.0;
-        CHECK(CSM_SimulateMassData(&parameters, output, sizeof(output), &size) ==
-            CSM_MASSDATA_ERR_INVALID_ARG);
-        parameters.sample_rate = 1000.0;
-        parameters.count = 1000001u;
-        CHECK(CSM_SimulateMassData(&parameters, output, sizeof(output), &size) ==
-            CSM_MASSDATA_ERR_INVALID_ARG);
-        parameters.count = 2u;
-        parameters.start.is_integer = 2;
-        CHECK(CSM_SimulateMassData(&parameters, output, sizeof(output), &size) ==
-            CSM_MASSDATA_ERR_INVALID_ARG);
-    CHECK(CSM_SimulateMassData(NULL, output, sizeof(output), &size) == CSM_MASSDATA_ERR_INVALID_ARG);
+    CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Sine;DT:1D DBL;Cnt:2;Freq:0;Off:3",
+                                        output, sizeof(output), &size) == CSM_MASSDATA_OK && size == 20u);
+    CHECK(CSM_MassDataResolveArgument(labview_argument, &labview_size, &is_simulated) == CSM_MASSDATA_OK);
+    CHECK(labview_size == size && is_simulated == 1u);
+    CHECK(CSM_ConvertArgumentToMassData(labview_argument, labview_output, sizeof(labview_output),
+                                        &labview_size) == CSM_MASSDATA_OK);
+    CHECK(labview_size == size && memcmp(labview_output, output, size) == 0);
+    CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Sine;DT:Waveform;Cnt:2;Freq:0;Off:3",
+                                        output, sizeof(output), &size) == CSM_MASSDATA_OK && size == 73u);
+    CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Sine;DT:1D I32;Cnt:2;Freq:0;Off:3",
+                                        output, sizeof(output), &size) == CSM_MASSDATA_OK && size == 12u);
+    CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Sine;DT:unknown;Cnt:2",
+                                        output, sizeof(output), &size) == CSM_MASSDATA_ERR_INVALID_ARG);
+    CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Sine;DT:1D DBL;SR:0;Cnt:2",
+                                        output, sizeof(output), &size) == CSM_MASSDATA_ERR_PARSE);
+    CHECK(CSM_ConvertArgumentToMassData("<MassData>Sim:Sine;DT:1D DBL;Cnt:1000001",
+                                        output, sizeof(output), &size) == CSM_MASSDATA_ERR_PARSE);
     CHECK(CSM_ConvertArgumentToMassData(argument, output, sizeof(output), &size) == CSM_MASSDATA_ERR_PARSE);
-    CHECK(CSM_MassDataResolveArgument(argument, &size) == CSM_MASSDATA_ERR_PARSE);
+    CHECK(CSM_MassDataResolveArgument(argument, &size, NULL) == CSM_MASSDATA_ERR_PARSE);
     return 0;
 }
 
@@ -709,10 +701,41 @@ static int test_simulated_reference_dispatch(void)
 {
     const char *argument = "<MassData>Sim:Ramp;DataType:1D I32;Cnt:3;Start:1;Inc:2";
     const unsigned char expected[] = {0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0, 5};
+    static const struct {
+        const char *argument;
+        size_t expected_size;
+    } size_cases[] = {
+        {"<MassData>Sim:Sine;DT:Waveform;Cnt:0", 57u},
+        {"<MassData>Sim:Sine;DT:Waveform;Cnt:2", 73u},
+        {"<MassData>Sim:Sine;DT:1D DBL;Cnt:2", 20u},
+        {"<MassData>Sim:Sine;DataType:1D Double Float", 8004u},
+        {"<MassData>Sim:Ramp;DT:1d double float;Cnt:2", 20u},
+        {"<MassData>Sim:Ramp;DT:1D SGL;Cnt:3", 16u},
+        {"<MassData>Sim:Pulse;DT:1D Boolean;Cnt:0", 4u},
+        {"<MassData>Sim:Pulse;DT:1D Boolean;Cnt:6", 10u},
+        {"<MassData>Sim:Ramp;DT:1D I8;Cnt:1000000", 1000004u}
+    };
     unsigned char output[sizeof(expected)];
+    unsigned char is_simulated = 0u;
     size_t size = 0;
+    size_t index;
 
-    CHECK(CSM_MassDataResolveArgument(argument, &size) == CSM_MASSDATA_OK);
+    for (index = 0; index < sizeof(size_cases) / sizeof(size_cases[0]); ++index) {
+        size_t written = 0;
+        unsigned char *buffer;
+        is_simulated = 0u;
+        CHECK(CSM_MassDataResolveArgument(size_cases[index].argument, &size, &is_simulated) == CSM_MASSDATA_OK);
+        CHECK(is_simulated == 1u);
+        CHECK(size == size_cases[index].expected_size);
+        buffer = (unsigned char *)malloc(size);
+        CHECK(buffer != NULL);
+        CHECK(CSM_ConvertArgumentToMassData(size_cases[index].argument, buffer, size, &written) ==
+              CSM_MASSDATA_OK);
+        CHECK(written == size);
+        free(buffer);
+    }
+
+    CHECK(CSM_MassDataResolveArgument(argument, &size, NULL) == CSM_MASSDATA_OK);
     CHECK(size == sizeof(expected));
         memset(output, 0xa5, sizeof(output));
         CHECK(CSM_ConvertArgumentToMassData(argument, output, 1u, &size) ==
@@ -723,9 +746,13 @@ static int test_simulated_reference_dispatch(void)
     CHECK(CSM_ConvertArgumentToMassData(argument, output, sizeof(output), &size) ==
         CSM_MASSDATA_OK);
     CHECK(size == sizeof(expected) && memcmp(output, expected, size) == 0);
-    CHECK(CSM_MassDataResolveArgument("<MassData>Sim:Ramp;Cnt:3", &size) ==
+    is_simulated = 7u;
+    CHECK(CSM_MassDataResolveArgument("<MassData>Sim:Ramp;Cnt:3", &size, &is_simulated) ==
         CSM_MASSDATA_ERR_PARSE);
-        CHECK(CSM_MassDataResolveArgument("<MassData>Sim:Ramp;DataType:1D I32;DT:1D I32", &size) ==
+    CHECK(is_simulated == 7u);
+    CHECK(CSM_MassDataResolveArgument("", &size, &is_simulated) == CSM_MASSDATA_OK);
+    CHECK(size == 0u && is_simulated == 0u);
+        CHECK(CSM_MassDataResolveArgument("<MassData>Sim:Ramp;DataType:1D I32;DT:1D I32", &size, NULL) ==
             CSM_MASSDATA_ERR_PARSE);
     return 0;
 }
@@ -765,7 +792,7 @@ static int test_simulated_numeric_types(void)
     for (index = 0; index < sizeof(cases) / sizeof(cases[0]); ++index) {
         snprintf(argument, sizeof(argument), "<MassData>Sim:Ramp;DataType:%s;Start:1;Step:2;Cnt:3",
                  cases[index].type);
-        CHECK(CSM_MassDataResolveArgument(argument, &size) == CSM_MASSDATA_OK);
+        CHECK(CSM_MassDataResolveArgument(argument, &size, NULL) == CSM_MASSDATA_OK);
         CHECK(size == 4u + 3u * cases[index].width);
         CHECK(CSM_ConvertArgumentToMassData(argument, output, sizeof(output), &size) == CSM_MASSDATA_OK);
         CHECK(output[0] == 0 && output[1] == 0 && output[2] == 0 && output[3] == 3);
@@ -808,19 +835,6 @@ static int test_simulated_numeric_types(void)
               "<MassData>Sim:Ramp;DT:1D I64;Start:-9223372036854775808;Step:1;Cnt:3",
               output, sizeof(output), &size) == CSM_MASSDATA_OK);
     CHECK(size == sizeof(expected_i64) && memcmp(output, expected_i64, size) == 0);
-    {
-        csm_massdata_sim_parameters_t parameters = {0};
-        parameters.mode = CSM_SIM_RAMP;
-        parameters.type = CSM_SIM_U64;
-        parameters.start.is_integer = 1;
-        parameters.start.magnitude = UINT64_MAX;
-        parameters.step.is_integer = 1;
-        parameters.step.negative = 1;
-        parameters.step.magnitude = 1u;
-        parameters.count = 3u;
-        CHECK(CSM_SimulateMassData(&parameters, output, sizeof(output), &size) == CSM_MASSDATA_OK);
-        CHECK(size == sizeof(expected_u64) && memcmp(output, expected_u64, size) == 0);
-    }
     return 0;
 }
 
@@ -833,7 +847,7 @@ static int test_simulated_i32_ramp(void)
     unsigned char output[sizeof(expected)];
     size_t size = 0;
 
-    CHECK(CSM_MassDataResolveArgument(argument, &size) == CSM_MASSDATA_OK);
+    CHECK(CSM_MassDataResolveArgument(argument, &size, NULL) == CSM_MASSDATA_OK);
     CHECK(size == sizeof(expected));
     CHECK(CSM_ConvertArgumentToMassData(argument, output, sizeof(output), &size) ==
           CSM_MASSDATA_OK);
@@ -900,7 +914,7 @@ static int test_simulated_values(void)
                               "\x40\x08\0\0\0\0\0\0", 20u) == 0);
     CHECK(memcmp(output + 44u, "\0\0\0\0\0\0\0\0\0", 9u) == 0);
     CHECK(memcmp(output + 53u, empty_variant, sizeof(empty_variant)) == 0);
-        CHECK(CSM_MassDataResolveArgument("<MassData>Sim:Sine;DT:Waveform", &size) == CSM_MASSDATA_OK);
+        CHECK(CSM_MassDataResolveArgument("<MassData>Sim:Sine;DT:Waveform", &size, NULL) == CSM_MASSDATA_OK);
     CHECK(size == 8057u);
     CHECK(CSM_ConvertArgumentToMassData(ramp, output, 1u, &size) ==
           CSM_MASSDATA_ERR_BUFFER_TOO_SMALL && size == sizeof(expected_dbl));
@@ -927,7 +941,7 @@ static int test_simulated_errors(void)
     size_t index;
     size_t size;
     for (index = 0; index < sizeof(invalid) / sizeof(invalid[0]); ++index) {
-        CHECK(CSM_MassDataResolveArgument(invalid[index], &size) == CSM_MASSDATA_ERR_PARSE);
+        CHECK(CSM_MassDataResolveArgument(invalid[index], &size, NULL) == CSM_MASSDATA_ERR_PARSE);
     }
     return 0;
 }
@@ -990,6 +1004,16 @@ int main(void)
     CHECK(CSM_MassDataParameterStatus(NULL, NULL, &initial_capacity[0]) == CSM_MASSDATA_OK);
     CHECK(initial_capacity[0] == 50000000);
     CHECK(initial_capacity[1] == 0x12345678);
+    {
+        const unsigned char payload[] = {1u, 2u};
+        char normal_argument[CSM_MASSDATA_MAX_ARGUMENT_LEN];
+        unsigned char is_simulated = 1u;
+        size_t size = 0u;
+        CHECK(CSM_ConvertMassDataToArgument(payload, sizeof(payload), normal_argument,
+                                            sizeof(normal_argument)) == CSM_MASSDATA_OK);
+        CHECK(CSM_MassDataResolveArgument(normal_argument, &size, &is_simulated) == CSM_MASSDATA_OK);
+        CHECK(size == sizeof(payload) && is_simulated == 0u);
+    }
     if (test_roundtrip_and_status() != 0) {
         return 1;
     }

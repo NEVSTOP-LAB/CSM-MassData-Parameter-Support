@@ -68,7 +68,7 @@ int main()
     }
 
     size_t size = 0;
-    if (CSM_MassDataResolveArgument(argument, &size) != CSM_MASSDATA_OK ||
+    if (CSM_MassDataResolveArgument(argument, &size, nullptr) != CSM_MASSDATA_OK ||
         size != 4u + static_cast<size_t>(sampleCount) * sizeof(double)) {
         return fail("resolved size mismatch");
     }

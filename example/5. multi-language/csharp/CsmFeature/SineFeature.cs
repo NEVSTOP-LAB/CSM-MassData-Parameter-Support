@@ -172,7 +172,8 @@ public static class SineFeature
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern int CSM_MassDataResolveArgument(
         byte[] argument,
-        out UIntPtr dataSize);
+        out UIntPtr dataSize,
+        IntPtr isSimulated);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern int CSM_ConvertArgumentToMassData(
@@ -274,7 +275,7 @@ public static class SineFeature
         }
 
         UIntPtr size;
-        status = CSM_MassDataResolveArgument(argumentBytes, out size);
+        status = CSM_MassDataResolveArgument(argumentBytes, out size, IntPtr.Zero);
         ThrowIfError(status, "解析 MassData 参数失败");
         ulong sizeValue = (ulong)size;
         if (sizeValue < sizeof(int) + (ulong)MinSamples * sizeof(double) ||

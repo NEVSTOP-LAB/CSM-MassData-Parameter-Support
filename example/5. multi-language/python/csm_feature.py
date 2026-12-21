@@ -120,6 +120,7 @@ _lib.CSM_ConvertArgumentToMassData.restype = ctypes.c_int
 _lib.CSM_MassDataResolveArgument.argtypes = [
     ctypes.c_char_p,
     ctypes.POINTER(ctypes.c_size_t),
+    ctypes.POINTER(ctypes.c_uint8),
 ]
 _lib.CSM_MassDataResolveArgument.restype = ctypes.c_int
 
@@ -301,7 +302,7 @@ def verify_sine_massdata(argument: str, sample_rate: float) -> List[float]:
             f"MassData DataType 不是 {SINE_DATA_TYPE}：{data_type}")
 
     size = ctypes.c_size_t()
-    status = _lib.CSM_MassDataResolveArgument(text, ctypes.byref(size))
+    status = _lib.CSM_MassDataResolveArgument(text, ctypes.byref(size), None)
     _check_status(status, "解析 MassData 参数失败")
     if size.value < 4 + MIN_SAMPLES * 8 or (size.value - 4) % 8 != 0:
         raise CsmFeatureError(CSM_MASSDATA_ERR_PARSE, "MassData 数据不是有效的 1D DBL 波形。")

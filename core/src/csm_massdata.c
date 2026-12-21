@@ -46,6 +46,11 @@ static int g_arena_base_fd = -1;
 
 #include "csm_simulation.h"
 
+static csm_massdata_status_t csm_internal_simulate_massdata(const csm_sim_config_t *parameters,
+                                                             void *data,
+                                                             size_t data_cap,
+                                                             size_t *data_size_out);
+
 typedef enum csm_acquire_result_e {
     ACQ_OK = 0,
     ACQ_BUSY = 1,
@@ -2964,7 +2969,7 @@ csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
         if (st != CSM_MASSDATA_OK) return st;
         st = csm_sim_parse(argument, type, &config);
         if (st != CSM_MASSDATA_OK) return st;
-        return CSM_SimulateMassData(&config, data, data_cap, data_size_out);
+        return csm_internal_simulate_massdata(&config, data, data_cap, data_size_out);
     }
     st = csm_internal_parse_argument(argument, &start, &size);
     if (st != CSM_MASSDATA_OK) {
@@ -3076,10 +3081,10 @@ csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
     return st;
 }
 
-csm_massdata_status_t CSM_SimulateMassData(const csm_massdata_sim_parameters_t *parameters,
-                                           void *data,
-                                           size_t data_cap,
-                                           size_t *data_size_out)
+static csm_massdata_status_t csm_internal_simulate_massdata(const csm_sim_config_t *parameters,
+                                                             void *data,
+                                                             size_t data_cap,
+                                                             size_t *data_size_out)
 {
     csm_massdata_status_t st;
     size_t size;
@@ -3095,7 +3100,8 @@ csm_massdata_status_t CSM_SimulateMassData(const csm_massdata_sim_parameters_t *
     return CSM_MASSDATA_OK;
 }
 
-csm_massdata_status_t CSM_MassDataResolveArgument(const char *argument, size_t *data_size_out)
+csm_massdata_status_t CSM_MassDataResolveArgument(const char *argument, size_t *data_size_out,
+                                                  uint8_t *is_simulated_out)
 {
     uint64_t start;
     uint64_t size;
@@ -3110,11 +3116,20 @@ csm_massdata_status_t CSM_MassDataResolveArgument(const char *argument, size_t *
     }
     if (argument != NULL && argument[0] == '\0') {
         *data_size_out = 0u;
+        if (is_simulated_out != NULL) {
+            *is_simulated_out = 0u;
+        }
         return CSM_MASSDATA_OK;
     }
     if (csm_sim_is_argument(argument)) {
         st = CSM_ConvertArgumentToMassData(argument, NULL, 0u, data_size_out);
-        return st == CSM_MASSDATA_ERR_BUFFER_TOO_SMALL ? CSM_MASSDATA_OK : st;
+        if (st == CSM_MASSDATA_ERR_BUFFER_TOO_SMALL) {
+            if (is_simulated_out != NULL) {
+                *is_simulated_out = 1u;
+            }
+            return CSM_MASSDATA_OK;
+        }
+        return st;
     }
     st = csm_internal_parse_argument(argument, &start, &size);
     if (st != CSM_MASSDATA_OK) {
@@ -3170,6 +3185,9 @@ csm_massdata_status_t CSM_MassDataResolveArgument(const char *argument, size_t *
             return CSM_MASSDATA_ERR_INVALID_ARG;
         }
         *data_size_out = (size_t)size;
+        if (is_simulated_out != NULL) {
+            *is_simulated_out = 0u;
+        }
         csm_internal_unmap_control(&ctrl);
         csm_internal_release_access(&guard);
         if (exclusive) {

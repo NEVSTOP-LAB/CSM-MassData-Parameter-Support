@@ -356,7 +356,7 @@ int32_t csm_feature_verify_sine(const char *argument,
         return CSM_MASSDATA_ERR_PARSE;
     }
 
-    status = CSM_MassDataResolveArgument(argument, &size);
+    status = CSM_MassDataResolveArgument(argument, &size, NULL);
     if (status != CSM_MASSDATA_OK) {
         return (int32_t)status;
     }

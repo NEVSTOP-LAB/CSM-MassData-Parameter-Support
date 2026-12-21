@@ -13,8 +13,30 @@ _Static_assert(sizeof(double) == sizeof(uint64_t) && DBL_MANT_DIG == 53,
 _Static_assert(sizeof(float) == sizeof(uint32_t) && FLT_MANT_DIG == 24,
                "Simulation requires IEEE 754 binary32");
 
-typedef csm_massdata_sim_type_t csm_sim_type_t;
-typedef csm_massdata_sim_parameters_t csm_sim_config_t;
+typedef int32_t csm_massdata_sim_mode_t;
+enum { CSM_SIM_SINE, CSM_SIM_RAMP, CSM_SIM_PULSE };
+
+typedef int32_t csm_sim_type_t;
+enum {
+    CSM_SIM_WAVEFORM, CSM_SIM_DBL, CSM_SIM_SGL,
+    CSM_SIM_I8, CSM_SIM_I16, CSM_SIM_I32, CSM_SIM_I64,
+    CSM_SIM_U8, CSM_SIM_U16, CSM_SIM_U32, CSM_SIM_U64, CSM_SIM_BOOLEAN
+};
+
+typedef struct csm_massdata_sim_number_s {
+    double value;
+    uint64_t magnitude;
+    int32_t is_integer;
+    int32_t negative;
+} csm_massdata_sim_number_t;
+
+typedef struct csm_sim_config_s {
+    csm_massdata_sim_mode_t mode;
+    csm_sim_type_t type;
+    double amplitude, frequency, phase, offset, sample_rate;
+    csm_massdata_sim_number_t start, step;
+    uint32_t count, period, high;
+} csm_sim_config_t;
 
 static int csm_sim_equal(const char *text, size_t length, const char *expected)
 {
@@ -288,6 +310,8 @@ static csm_massdata_status_t csm_sim_parse(const char *argument, const char *req
             if (csm_sim_equal(requested_type, length, csm_sim_type_name((csm_sim_type_t)type)))
                 break;
         }
+        if (type > (int)CSM_SIM_BOOLEAN &&
+            csm_sim_equal(requested_type, length, "1D Double Float")) type = CSM_SIM_DBL;
         if (type > (int)CSM_SIM_BOOLEAN) return CSM_MASSDATA_ERR_INVALID_ARG;
         config->type = (csm_sim_type_t)type;
     } else return CSM_MASSDATA_ERR_INVALID_ARG;

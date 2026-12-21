@@ -180,7 +180,8 @@ public static class CsmMassData
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern unsafe int CSM_MassDataResolveArgument(
         byte* argument,
-        out nuint dataSize);
+        out nuint dataSize,
+        byte* isSimulated);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern unsafe int CSM_MassDataDataTypeString(
@@ -261,7 +262,7 @@ public static class CsmMassData
         {
             fixed (byte* textPtr = text)
             {
-                ThrowIfError(CSM_MassDataResolveArgument(textPtr, out nuint resolvedSize));
+                ThrowIfError(CSM_MassDataResolveArgument(textPtr, out nuint resolvedSize, null));
                 parsedSize = (ulong)resolvedSize;
             }
         }
@@ -287,7 +288,7 @@ public static class CsmMassData
         {
             fixed (byte* textPtr = text)
             {
-                ThrowIfError(CSM_MassDataResolveArgument(textPtr, out _));
+                ThrowIfError(CSM_MassDataResolveArgument(textPtr, out _, null));
             }
         }
 

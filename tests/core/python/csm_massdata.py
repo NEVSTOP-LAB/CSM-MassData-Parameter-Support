@@ -145,6 +145,7 @@ _lib.CSM_ConvertArgumentToMassData.restype = ctypes.c_int
 _lib.CSM_MassDataResolveArgument.argtypes = [
     ctypes.c_char_p,
     ctypes.POINTER(ctypes.c_size_t),
+    ctypes.POINTER(ctypes.c_uint8),
 ]
 _lib.CSM_MassDataResolveArgument.restype = ctypes.c_int
 
@@ -289,7 +290,7 @@ def CSM_ConvertArgumentToMassData(argument: str) -> Tuple[CsmMassDataStatus, byt
     )
     if match is None:
         size = ctypes.c_size_t()
-        result = _lib.CSM_MassDataResolveArgument(encoded, ctypes.byref(size))
+        result = _lib.CSM_MassDataResolveArgument(encoded, ctypes.byref(size), None)
         if result != 0:
             return _status(result), b""
         required = size.value
@@ -309,7 +310,7 @@ def CSM_ConvertArgumentToMassData(argument: str) -> Tuple[CsmMassDataStatus, byt
         return CsmMassDataStatus.ERR_CACHE_TOO_SMALL, b""
     if required > _DIRECT_READ_LIMIT:
         resolved = ctypes.c_size_t()
-        result = _lib.CSM_MassDataResolveArgument(encoded, ctypes.byref(resolved))
+        result = _lib.CSM_MassDataResolveArgument(encoded, ctypes.byref(resolved), None)
         if result != 0:
             return _status(result), b""
 
