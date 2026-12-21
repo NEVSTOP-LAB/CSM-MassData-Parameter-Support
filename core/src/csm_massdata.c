@@ -44,6 +44,8 @@ static int g_arena_base_fd = -1;
 
 #define CSM_PREFIX               "<MassData>"
 
+#include "csm_simulation.h"
+
 typedef enum csm_acquire_result_e {
     ACQ_OK = 0,
     ACQ_BUSY = 1,
@@ -2955,6 +2957,15 @@ csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
         *data_size_out = 0u;
         return CSM_MASSDATA_OK;
     }
+    if (csm_sim_is_argument(argument)) {
+        char type[32];
+        csm_sim_config_t config;
+        st = csm_sim_extract_type(argument, type, sizeof(type));
+        if (st != CSM_MASSDATA_OK) return st;
+        st = csm_sim_parse(argument, type, &config);
+        if (st != CSM_MASSDATA_OK) return st;
+        return CSM_SimulateMassData(&config, data, data_cap, data_size_out);
+    }
     st = csm_internal_parse_argument(argument, &start, &size);
     if (st != CSM_MASSDATA_OK) {
         return st;
@@ -3065,6 +3076,25 @@ csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
     return st;
 }
 
+csm_massdata_status_t CSM_SimulateMassData(const csm_massdata_sim_parameters_t *parameters,
+                                           void *data,
+                                           size_t data_cap,
+                                           size_t *data_size_out)
+{
+    csm_massdata_status_t st;
+    size_t size;
+    if (parameters == NULL || data_size_out == NULL ||
+        (data == NULL && data_cap != 0u)) return CSM_MASSDATA_ERR_INVALID_ARG;
+    st = csm_sim_validate(parameters);
+    if (st != CSM_MASSDATA_OK) return st;
+    size = (parameters->type == CSM_SIM_WAVEFORM ? 57u : 4u) +
+           (size_t)parameters->count * csm_sim_element_size(parameters->type);
+    *data_size_out = size;
+    if (data_cap < size) return CSM_MASSDATA_ERR_BUFFER_TOO_SMALL;
+    csm_sim_generate(parameters, (unsigned char *)data);
+    return CSM_MASSDATA_OK;
+}
+
 csm_massdata_status_t CSM_MassDataResolveArgument(const char *argument, size_t *data_size_out)
 {
     uint64_t start;
@@ -3081,6 +3111,10 @@ csm_massdata_status_t CSM_MassDataResolveArgument(const char *argument, size_t *
     if (argument != NULL && argument[0] == '\0') {
         *data_size_out = 0u;
         return CSM_MASSDATA_OK;
+    }
+    if (csm_sim_is_argument(argument)) {
+        st = CSM_ConvertArgumentToMassData(argument, NULL, 0u, data_size_out);
+        return st == CSM_MASSDATA_ERR_BUFFER_TOO_SMALL ? CSM_MASSDATA_OK : st;
     }
     st = csm_internal_parse_argument(argument, &start, &size);
     if (st != CSM_MASSDATA_OK) {

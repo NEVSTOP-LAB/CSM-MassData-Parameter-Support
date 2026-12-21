@@ -290,17 +290,19 @@ def CSM_ConvertArgumentToMassData(argument: str) -> Tuple[CsmMassDataStatus, byt
     if match is None:
         size = ctypes.c_size_t()
         result = _lib.CSM_MassDataResolveArgument(encoded, ctypes.byref(size))
-        return _status(result), b""
-
-    start_digits = match.group(1).lstrip("0") or "0"
-    digits = match.group(2).lstrip("0") or "0"
-    if any(
-        len(value) > 20
-        or (len(value) == 20 and value > "18446744073709551615")
-        for value in (start_digits, digits)
-    ):
-        return CsmMassDataStatus.ERR_PARSE, b""
-    required = int(digits)
+        if result != 0:
+            return _status(result), b""
+        required = size.value
+    else:
+        start_digits = match.group(1).lstrip("0") or "0"
+        digits = match.group(2).lstrip("0") or "0"
+        if any(
+            len(value) > 20
+            or (len(value) == 20 and value > "18446744073709551615")
+            for value in (start_digits, digits)
+        ):
+            return CsmMassDataStatus.ERR_PARSE, b""
+        required = int(digits)
     if required > ctypes.c_size_t(-1).value:
         return CsmMassDataStatus.ERR_PARSE, b""
     if required > _MAX_CACHE_SIZE:

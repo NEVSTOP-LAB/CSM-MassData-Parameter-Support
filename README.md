@@ -49,7 +49,7 @@ Shared core v2 (C ABI version 2) supports concurrent calls from multiple threads
 - Reads may run in parallel. Writes and cache-size configuration are exclusive; concurrent calls produce results consistent with some serial execution order.
 - MassData still uses one ring buffer: concurrent writes may overwrite data referenced by existing parameters, and old parameters read the current contents without detecting overwrite.
 - Input and output buffers belong to the caller; do not share the same buffer between concurrent calls without caller-side synchronization.
-- During process exit the core stops accepting new calls and waits for in-flight calls to finish; new calls return `ERR_IO`. On POSIX, a child created by `fork()` reattaches to the same arena on its first call.
+- During process exit the core stops accepting new shared-arena calls and waits for in-flight arena calls to finish; new arena calls return `ERR_IO`. On POSIX, a child created by `fork()` reattaches to the same arena on its first arena call.
 
 The concurrency contract above applies to the shared core implementation selected by `CSM_MASSDATA_VERSION==2`.
 
@@ -100,6 +100,14 @@ Prebuilt shared core libraries and minimum platform requirements:
 1. Use encoding VIs to convert large data into MassData arguments
 2. Pass these arguments between CSM modules via CSM's parameter passing mechanism
 3. Use decoding VIs at the receiving end to retrieve the original data
+
+The shared core v2 decoder accepts simulation descriptions such as
+`<MassData>Sim:Sine;DataType:1D DBL;Amp:2;Freq:5` without accessing the shared
+cache. The simulation API also accepts structured parameters directly. LabVIEW
+callers can obtain the type from a prototype; the decoding VI's handling of
+simulation descriptions has not yet been verified. The legacy FGV does not
+implement simulation.
+See [simulation parameters](docs/c-abi.md#模拟参数) for types and defaults.
 
 ## Examples
 

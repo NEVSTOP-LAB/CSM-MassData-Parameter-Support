@@ -97,7 +97,7 @@ Linux 桌面目标交叉编译：
 ```bash
 zig cc -target x86_64-linux-gnu -std=c11 -O2 -fPIC -pthread `
   -DCSM_MASSDATA_BUILD -Icore/include -shared core/src/csm_massdata.c `
-  -o build/linux64/libcsm_massdata.x64.so
+  -o build/linux64/libcsm_massdata.x64.so -lm
 ```
 
 32 位 Windows 目标使用 `-target x86-windows-gnu` 并输出到 `build/win32`；32 位 Linux 使用 `-target x86-linux-gnu` 和 `build/linux32`。核心区域容量上限为 1 GiB；32 位进程仍必须能映射整个数据区。

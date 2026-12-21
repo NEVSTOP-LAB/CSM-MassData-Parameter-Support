@@ -110,6 +110,16 @@ public class CsmMassDataTests
         CollectionAssert.AreEqual(source, restored);
     }
 
+    [TestMethod]
+    public void SimulatedRamp_UsesResolvedSizeAndType()
+    {
+        const string argument = "<MassData>Sim:Ramp;DataType:1D I32;Cnt:3;Start:1;Inc:2";
+        byte[] expected = { 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0, 5 };
+        CollectionAssert.AreEqual(expected, Csm.MassData.CsmMassData.ConvertArgumentToMassData(argument));
+        Assert.HasCount(28, Csm.MassData.CsmMassData.ConvertArgumentToMassData(argument.Replace("1D I32", "1D DBL")));
+        AssertParseError("<MassData>Sim:Ramp;Cnt:3");
+    }
+
     /// <summary>测试：参数中没有数据类型字段时，解析结果应为空字符串。</summary>
     [TestMethod]
     public void DataType_Absent_ReturnsEmpty()
