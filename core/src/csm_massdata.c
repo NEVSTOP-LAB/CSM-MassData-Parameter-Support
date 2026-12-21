@@ -23,6 +23,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <sched.h>
 #include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -118,6 +119,8 @@ typedef struct csm_context_s {
 } csm_context_t;
 
 typedef struct csm_process_status_s {
+    uint32_t lock;
+    uint32_t reserved;
     uint64_t last_read_start;
     uint64_t last_read_size;
 } csm_process_status_t;
@@ -127,7 +130,9 @@ static csm_context_t g_ctx;
 static void csm_internal_os_cleanup_stale_arenas(const char *base, const char *current_leaf);
 static int csm_internal_os_remove_arena_directory(const char *path);
 static void csm_internal_os_sleep_ms(unsigned ms);
+static void csm_internal_os_yield(void);
 static uint32_t csm_internal_atomic_load_u32(const void *addr);
+static uint32_t csm_internal_atomic_exchange_u32(void *addr, uint32_t value);
 static void csm_internal_atomic_increment_u32(void *addr);
 static void csm_internal_atomic_decrement_u32(void *addr);
 
@@ -153,17 +158,21 @@ static int csm_internal_data_cache_is_current(const csm_header_t *h);
 #if defined(_WIN32)
 static SRWLOCK g_attach_guard = SRWLOCK_INIT;
 static SRWLOCK g_local_lock = SRWLOCK_INIT;
+static SRWLOCK g_local_state_guard = SRWLOCK_INIT;
+static CONDITION_VARIABLE g_local_state_cond = CONDITION_VARIABLE_INIT;
 static SRWLOCK g_cache_guard = SRWLOCK_INIT;
-static SRWLOCK g_status_guard = SRWLOCK_INIT;
 static SRWLOCK g_access_guard = SRWLOCK_INIT;
+static CONDITION_VARIABLE g_access_cond = CONDITION_VARIABLE_INIT;
 static os_file_t g_access_file = {INVALID_HANDLE_VALUE};
 static os_file_t g_gate_file = {INVALID_HANDLE_VALUE};
 #else
 static pthread_mutex_t g_attach_guard = PTHREAD_MUTEX_INITIALIZER;
 static pthread_rwlock_t g_local_lock;
+static pthread_mutex_t g_local_state_guard = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_local_state_cond = PTHREAD_COND_INITIALIZER;
 static pthread_mutex_t g_cache_guard = PTHREAD_MUTEX_INITIALIZER;
-static pthread_mutex_t g_status_guard = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_access_guard = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_access_cond = PTHREAD_COND_INITIALIZER;
 static os_file_t g_access_file = {-1};
 static os_file_t g_gate_file = {-1};
 static int g_local_lock_initialized;
@@ -193,11 +202,49 @@ static void csm_internal_cache_guard_unlock(void)
 #endif
 }
 
+static void csm_internal_local_state_lock(void)
+{
+#if defined(_WIN32)
+    AcquireSRWLockExclusive(&g_local_state_guard);
+#else
+    pthread_mutex_lock(&g_local_state_guard);
+#endif
+}
+
+static void csm_internal_local_state_unlock(void)
+{
+#if defined(_WIN32)
+    ReleaseSRWLockExclusive(&g_local_state_guard);
+#else
+    pthread_mutex_unlock(&g_local_state_guard);
+#endif
+}
+
+static void csm_internal_local_state_wait(void)
+{
+#if defined(_WIN32)
+    (void)SleepConditionVariableSRW(&g_local_state_cond, &g_local_state_guard, INFINITE, 0);
+#else
+    (void)pthread_cond_wait(&g_local_state_cond, &g_local_state_guard);
+#endif
+}
+
+static void csm_internal_local_state_notify_all(void)
+{
+#if defined(_WIN32)
+    WakeAllConditionVariable(&g_local_state_cond);
+#else
+    (void)pthread_cond_broadcast(&g_local_state_cond);
+#endif
+}
+
 static void csm_internal_local_read_lock(void)
 {
+    csm_internal_local_state_lock();
     while (csm_internal_atomic_load_u32(&g_local_writer_pending) != 0u) {
-        csm_internal_os_sleep_ms(1u);
+        csm_internal_local_state_wait();
     }
+    csm_internal_local_state_unlock();
 #if defined(_WIN32)
     AcquireSRWLockShared(&g_local_lock);
 #else
@@ -216,13 +263,18 @@ static void csm_internal_local_read_unlock(void)
 
 static void csm_internal_local_write_lock(void)
 {
+    csm_internal_local_state_lock();
     csm_internal_atomic_increment_u32(&g_local_writer_pending);
+    csm_internal_local_state_unlock();
 #if defined(_WIN32)
     AcquireSRWLockExclusive(&g_local_lock);
 #else
     pthread_rwlock_wrlock(&g_local_lock);
 #endif
+    csm_internal_local_state_lock();
     csm_internal_atomic_decrement_u32(&g_local_writer_pending);
+    csm_internal_local_state_notify_all();
+    csm_internal_local_state_unlock();
 }
 
 static void csm_internal_local_write_unlock(void)
@@ -274,24 +326,6 @@ static void csm_internal_attach_guard_unlock(void)
 #endif
 }
 
-static void csm_internal_status_guard_lock(void)
-{
-#if defined(_WIN32)
-    AcquireSRWLockExclusive(&g_status_guard);
-#else
-    pthread_mutex_lock(&g_status_guard);
-#endif
-}
-
-static void csm_internal_status_guard_unlock(void)
-{
-#if defined(_WIN32)
-    ReleaseSRWLockExclusive(&g_status_guard);
-#else
-    pthread_mutex_unlock(&g_status_guard);
-#endif
-}
-
 static void csm_internal_access_guard_lock(void)
 {
 #if defined(_WIN32)
@@ -307,6 +341,24 @@ static void csm_internal_access_guard_unlock(void)
     ReleaseSRWLockExclusive(&g_access_guard);
 #else
     pthread_mutex_unlock(&g_access_guard);
+#endif
+}
+
+static void csm_internal_access_guard_wait(void)
+{
+#if defined(_WIN32)
+    (void)SleepConditionVariableSRW(&g_access_cond, &g_access_guard, INFINITE, 0);
+#else
+    (void)pthread_cond_wait(&g_access_cond, &g_access_guard);
+#endif
+}
+
+static void csm_internal_access_guard_notify_all(void)
+{
+#if defined(_WIN32)
+    WakeAllConditionVariable(&g_access_cond);
+#else
+    (void)pthread_cond_broadcast(&g_access_cond);
 #endif
 }
 
@@ -420,6 +472,15 @@ static void csm_internal_atomic_store_u32(void *addr, uint32_t value)
     InterlockedExchange((volatile LONG *)addr, (LONG)value);
 #else
     __atomic_store_n((uint32_t *)addr, value, __ATOMIC_RELEASE);
+#endif
+}
+
+static uint32_t csm_internal_atomic_exchange_u32(void *addr, uint32_t value)
+{
+#if defined(_WIN32)
+    return (uint32_t)InterlockedExchange((volatile LONG *)addr, (LONG)value);
+#else
+    return __atomic_exchange_n((uint32_t *)addr, value, __ATOMIC_ACQ_REL);
 #endif
 }
 
@@ -666,6 +727,11 @@ static int csm_internal_os_last_error_transient(void)
 static void csm_internal_os_sleep_ms(unsigned ms)
 {
     Sleep((DWORD)ms);
+}
+
+static void csm_internal_os_yield(void)
+{
+    SwitchToThread();
 }
 
 static int csm_internal_os_delete_file(const char *path)
@@ -1138,6 +1204,11 @@ static void csm_internal_os_sleep_ms(unsigned ms)
     ts.tv_nsec = (long)(ms % 1000u) * 1000000L;
     while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {
     }
+}
+
+static void csm_internal_os_yield(void)
+{
+    (void)sched_yield();
 }
 
 static int csm_internal_os_delete_file(const char *path)
@@ -1908,18 +1979,35 @@ failed:
     return 0;
 }
 
+static void csm_internal_status_lock(csm_process_status_t *status)
+{
+    unsigned spins = 0;
+    while (csm_internal_atomic_exchange_u32(&status->lock, 1u) != 0u) {
+        if (++spins >= 64u) {
+            csm_internal_os_yield();
+            spins = 0u;
+        }
+    }
+    csm_internal_memory_barrier();
+}
+
+static void csm_internal_status_unlock(csm_process_status_t *status)
+{
+    csm_internal_memory_barrier();
+    csm_internal_atomic_store_u32(&status->lock, 0u);
+}
+
 static int csm_internal_record_read_local(uint64_t start, uint64_t size)
 {
     csm_process_status_t *status = (csm_process_status_t *)g_ctx.status_view;
-    int ok = 0;
-    csm_internal_status_guard_lock();
-    if (csm_internal_os_lock_file(g_ctx.status_file, 1, 0) == ACQ_OK) {
-        status->last_read_start = start;
-        status->last_read_size = size;
-        ok = csm_internal_os_unlock_file(g_ctx.status_file);
+    if (status == NULL) {
+        return 0;
     }
-    csm_internal_status_guard_unlock();
-    return ok;
+    csm_internal_status_lock(status);
+    status->last_read_start = start;
+    status->last_read_size = size;
+    csm_internal_status_unlock(status);
+    return 1;
 }
 
 static int csm_internal_copy_read_status(csm_massdata_operation_t *operation,
@@ -1927,16 +2015,18 @@ static int csm_internal_copy_read_status(csm_massdata_operation_t *operation,
 {
     if (operation != NULL) {
         csm_process_status_t *status = (csm_process_status_t *)g_ctx.status_view;
-        int ok = 0;
-        csm_internal_status_guard_lock();
-        if (csm_internal_os_lock_file(g_ctx.status_file, 1, 0) == ACQ_OK) {
-            operation->start = (int32_t)(status->last_read_start % header->capacity);
-            operation->size = (int32_t)status->last_read_size;
-            operation->total = (int32_t)header->capacity;
-            ok = csm_internal_os_unlock_file(g_ctx.status_file);
+        uint64_t start;
+        uint64_t size;
+        if (status == NULL) {
+            return 0;
         }
-        csm_internal_status_guard_unlock();
-        return ok;
+        csm_internal_status_lock(status);
+        start = status->last_read_start;
+        size = status->last_read_size;
+        csm_internal_status_unlock(status);
+        operation->start = (int32_t)(start % header->capacity);
+        operation->size = (int32_t)size;
+        operation->total = (int32_t)header->capacity;
     }
     return 1;
 }
@@ -2040,12 +2130,10 @@ static void csm_internal_fork_prepare(void)
     csm_internal_local_write_lock();
     csm_internal_access_guard_lock();
     csm_internal_cache_guard_lock();
-    csm_internal_status_guard_lock();
 }
 
 static void csm_internal_fork_parent(void)
 {
-    csm_internal_status_guard_unlock();
     csm_internal_cache_guard_unlock();
     csm_internal_access_guard_unlock();
     csm_internal_local_write_unlock();
@@ -2058,9 +2146,11 @@ static void csm_internal_fork_child(void)
     /* glibc ties a write-locked rwlock to the parent's thread id, so the child reinitializes. */
     pthread_mutex_init(&g_attach_guard, NULL);
     (void)csm_internal_initialize_local_lock();
+    pthread_mutex_init(&g_local_state_guard, NULL);
+    pthread_cond_init(&g_local_state_cond, NULL);
     pthread_mutex_init(&g_access_guard, NULL);
+    pthread_cond_init(&g_access_cond, NULL);
     pthread_mutex_init(&g_cache_guard, NULL);
-    pthread_mutex_init(&g_status_guard, NULL);
     csm_internal_atomic_store_u32(&g_detaching, 0u);
     csm_internal_atomic_store_u32(&g_local_writer_pending, 0u);
     if (csm_internal_atomic_load_u32(&g_ctx.attached) != 0u) {
@@ -2302,16 +2392,15 @@ static csm_massdata_status_t csm_internal_acquire_access(int exclusive, access_g
     csm_acquire_result_t r;
     g->locked = 0;
     g->exclusive = exclusive;
+    csm_internal_access_guard_lock();
     for (;;) {
-        csm_internal_access_guard_lock();
         if (!csm_internal_open_access_files()) {
             csm_internal_access_guard_unlock();
             return CSM_MASSDATA_ERR_IO;
         }
         if (exclusive) {
             if (g_access_readers > 0u || g_access_reader_starting) {
-                csm_internal_access_guard_unlock();
-                csm_internal_os_sleep_ms(1u);
+                csm_internal_access_guard_wait();
                 continue;
             }
             csm_internal_access_guard_unlock();
@@ -2341,13 +2430,11 @@ static csm_massdata_status_t csm_internal_acquire_access(int exclusive, access_g
                 }
                 g_access_draining = 1;
             }
-            csm_internal_access_guard_unlock();
-            csm_internal_os_sleep_ms(1u);
+            csm_internal_access_guard_wait();
             continue;
         }
         if (g_access_reader_starting) {
-            csm_internal_access_guard_unlock();
-            csm_internal_os_sleep_ms(1u);
+            csm_internal_access_guard_wait();
             continue;
         }
         g_access_reader_starting = 1;
@@ -2355,6 +2442,7 @@ static csm_massdata_status_t csm_internal_acquire_access(int exclusive, access_g
         if (csm_internal_os_lock_file(g_gate_file, 0, 0) != ACQ_OK) {
             csm_internal_access_guard_lock();
             g_access_reader_starting = 0;
+            csm_internal_access_guard_notify_all();
             csm_internal_access_guard_unlock();
             return CSM_MASSDATA_ERR_IO;
         }
@@ -2362,6 +2450,7 @@ static csm_massdata_status_t csm_internal_acquire_access(int exclusive, access_g
         csm_internal_os_unlock_file(g_gate_file);
         csm_internal_access_guard_lock();
         g_access_reader_starting = 0;
+        csm_internal_access_guard_notify_all();
         if (r != ACQ_OK) {
             csm_internal_access_guard_unlock();
             return CSM_MASSDATA_ERR_IO;
@@ -2385,6 +2474,7 @@ static void csm_internal_release_access(access_guard_t *g)
             g_access_readers--;
             if (g_access_readers == 0u) {
                 csm_internal_os_unlock_file(g_access_file);
+                csm_internal_access_guard_notify_all();
             }
         }
         g->locked = 0;
@@ -3067,10 +3157,10 @@ csm_massdata_status_t CSM_ConvertArgumentToMassData(const char *argument,
                        data_map.view, (size_t)size - first_run);
             }
         }
-        st = csm_internal_record_read_local(start, size) ? CSM_MASSDATA_OK : CSM_MASSDATA_ERR_IO;
         csm_internal_unmap_data(&data_map);
         csm_internal_unmap_control(&ctrl);
         csm_internal_release_access(&guard);
+        st = csm_internal_record_read_local(start, size) ? CSM_MASSDATA_OK : CSM_MASSDATA_ERR_IO;
         if (exclusive) {
             csm_internal_local_write_unlock();
         } else {
