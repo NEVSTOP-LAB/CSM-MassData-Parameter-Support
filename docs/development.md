@@ -199,6 +199,8 @@ ctest --test-dir build/core -R '^simulation_benchmark_smoke$' --output-on-failur
 
 Linux 上可使用 `--cpu-count` 限制进程组可用的 CPU 数、`--simulation-nice` 设置独立模拟进程的 nice 值、`--size` 选择缓存载荷，并使用 `--repeat` 交替顺序重复测量。`simulation_scheduler.csv` 保存缓存工作进程的内核调度统计，未提供统计的平台只输出表头。
 
+[PR Core CI 运行 50757053582](https://github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/actions/runs/50757053582) 的 Linux x64 与 ARM64 调度对照通过，延迟、吞吐量和运行队列统计见性能文档；nice 10 未表现出稳定的 p99 改善。
+
 C# 核心测试包装位于 `tests/core/csharp/CsmMassData/`，需要 .NET 8 SDK。MSTest 测试项目使用 `Microsoft.NET.Test.Sdk`、`MSTest.TestAdapter` 和 `MSTest.TestFramework` 三个标准包，需要从 NuGet 还原。检查程序不依赖包：
 
 ```powershell
