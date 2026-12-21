@@ -117,8 +117,10 @@ def summarize(case: dict, role: str, values: list[int], calls_per_worker: int,
     }
 
 
-def run_case(worker: pathlib.Path, case: dict, raw_writer: csv.writer) -> tuple[list[dict], float]:
+def run_case(worker: pathlib.Path, case: dict, raw_writer: csv.writer,
+             simulation_results: list | None = None) -> tuple[list[dict], float]:
     workers = []
+    simulators = []
     init_proc = None
     with tempfile.TemporaryDirectory(prefix=f"csm-contention-{case['name']}-") as tmp_name:
         workdir = pathlib.Path(tmp_name)
@@ -133,7 +135,7 @@ def run_case(worker: pathlib.Path, case: dict, raw_writer: csv.writer) -> tuple[
         try:
             init_proc = subprocess.Popen(
                 [str(worker), "init", str(workdir), str(case["capacity"]), str(case["size"])],
-                env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+                env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8"
             )
             wait_for_file(workdir / "target.arg", 30.0, init_proc, "init worker")
             target_start, target_size = parse_argument(
@@ -160,7 +162,7 @@ def run_case(worker: pathlib.Path, case: dict, raw_writer: csv.writer) -> tuple[
                         str(worker), "writer", str(workdir), str(case["size"]),
                         str(case["write_calls"]), str(case["warmup"]), str(outfile)
                     ],
-                    env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+                    env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8"
                 )
                 workers.append(("write", index, outfile, proc))
             for index in range(case["readers"]):
@@ -170,15 +172,32 @@ def run_case(worker: pathlib.Path, case: dict, raw_writer: csv.writer) -> tuple[
                         str(worker), "reader", str(workdir), str(case["size"]),
                         str(case["read_calls"]), str(case["warmup"]), str(outfile)
                     ],
-                    env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+                    env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8"
                 )
                 workers.append(("read", index, outfile, proc))
+
+            for index in range(case.get("simulators", 0)):
+                outfile = raw_dir / f"simulation_{index}.csv"
+                proc = subprocess.Popen(
+                    [str(worker), "simulator", str(workdir), str(case["sim_count"]), str(outfile)],
+                    env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    text=True, encoding="utf-8"
+                )
+                simulators.append((outfile, proc))
 
             for role, index, _, proc in workers:
                 wait_for_file(
                     workdir / f"ready.{proc.pid}", 30.0, proc,
                     f"{role} worker {index}"
                 )
+            for index, (_, proc) in enumerate(simulators):
+                wait_for_file(workdir / f"ready.{proc.pid}", 30.0, proc,
+                              f"simulator {index}")
+            if simulators:
+                (workdir / "simulation.go").write_text("go", encoding="ascii")
+                for index, (_, proc) in enumerate(simulators):
+                    wait_for_file(workdir / f"started.{proc.pid}", 30.0, proc,
+                                  f"simulator {index}")
 
             wall_start = time.monotonic()
             (workdir / "go").write_text("go", encoding="ascii")
@@ -195,6 +214,19 @@ def run_case(worker: pathlib.Path, case: dict, raw_writer: csv.writer) -> tuple[
                         f"{err.strip()}"
                     )
             wall_seconds = time.monotonic() - wall_start
+            (workdir / "simulation.stop").write_text("stop", encoding="ascii")
+            for index, (outfile, proc) in enumerate(simulators):
+                try:
+                    _, err = proc.communicate(timeout=30)
+                except subprocess.TimeoutExpired as exc:
+                    raise RuntimeError(f"simulator {index} timed out") from exc
+                if proc.returncode != 0:
+                    raise RuntimeError(f"simulator {index} failed: {err.strip()}")
+                calls, elapsed_ns = map(int, outfile.read_text(encoding="ascii").strip().split(","))
+                if calls <= 0 or elapsed_ns <= 0:
+                    raise RuntimeError(f"invalid simulator {index} result")
+                if simulation_results is not None:
+                    simulation_results.append((calls, elapsed_ns))
             (workdir / "stop").write_text("stop", encoding="ascii")
             try:
                 _, init_err = init_proc.communicate(timeout=10)
@@ -241,6 +273,10 @@ def run_case(worker: pathlib.Path, case: dict, raw_writer: csv.writer) -> tuple[
             ]
             return summary, wall_seconds
         finally:
+            for _, proc in simulators:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=5)
             for _, _, _, proc in workers:
                 if proc.poll() is None:
                     proc.kill()

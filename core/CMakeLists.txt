@@ -158,6 +158,10 @@ if(BUILD_TESTING)
 
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_Interpreter_FOUND)
+    add_test(NAME simulation_benchmark_smoke
+      COMMAND "${Python3_EXECUTABLE}" "${CSM_TESTS_DIR}/core/test_bench_simulation.py"
+              --worker "$<TARGET_FILE:bench_contention_worker>")
+    set_tests_properties(simulation_benchmark_smoke PROPERTIES LABELS integration)
     add_test(NAME multiprocess
       COMMAND "${Python3_EXECUTABLE}" "${CSM_TESTS_DIR}/core/test_multiprocess.py"
               --a "$<TARGET_FILE:mp_a>" --b "$<TARGET_FILE:mp_b>")

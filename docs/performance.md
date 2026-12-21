@@ -92,6 +92,21 @@
 
 读写延迟的尾部主要受锁等待、并发复制和托管 runner 调度抖动影响；小载荷的 p99.9 与最大值通常远高于中位数。此处未测量 LabVIEW、Python、.NET 调用路径，也未覆盖 32 位进程和 Linux RT 目标。
 
+## 模拟生成与缓存并发（Linux）
+
+`tests/core/bench_simulation.py` 在 Linux x64 和 ARM64 runner 测量正弦波模拟生成及真实缓存读写。每组分别运行 0、1、4 个模拟进程，配合 4 个缓存写进程和 4 个缓存读进程；模拟进程开始生成后才释放缓存进程，缓存进程结束后停止模拟进程。各模拟进程使用独立输出缓冲区，校验返回状态、长度和确定性输出；缓存读进程逐次校验数据。基准通过统一解码入口生成 LabVIEW 格式的一维 DBL 数组。
+
+三组模拟元素数分别为 8、512、8192，输出字节数分别为 68、4100、65540；对应的缓存载荷分别为 64 B、4 KiB、64 KiB。缓存容量、预热次数和测量次数与上面的跨进程基准一致。模拟吞吐量为各模拟进程调用次数除以自身运行时间后求和；MiB/s 计入数组长度头。缓存延迟统计核心调用，不含内容校验。模拟进程的计时还包含屏障通知、停止文件检查及调度开销；缓存进程完成时间不同，并非所有读写调用都同时进行。
+
+结果保存在 `benchmark-results-linux-x64` 和 `benchmark-results-linux-arm64` workflow artifact：
+
+- `simulation_environment.json`：平台、CPU、Python 版本、工作进程路径及命令。
+- `simulation_throughput.csv`：各组模拟调用数、吞吐量和进程计时。
+- `simulation_cache_summary.csv`：各组真实缓存读写的均值及 p50 至 p99.9 延迟。
+- `simulation_cache_raw.csv.gz`：每次缓存调用的原始延迟。
+
+同载荷按模拟进程数比较缓存读写延迟；共享 runner 的 CPU 调度和负载会影响结果，单次测量不代表实时保证，也不构成固定性能门槛。未测量 LabVIEW、Python 或 .NET 绑定的调用开销。
+
 ## 复现
 
 ```bash
@@ -107,8 +122,12 @@ dotnet tests/core/csharp/bin/Debug/net8.0/CsmMassDataCheck.x64.dll bench
 # 跨进程并发争用与尾延迟（Linux 构建产物在 build/core/bin）
 python tests/core/bench_contention.py --worker build/core/bin/bench_contention_worker \
   --output-dir benchmark-results
+
+# 模拟生成吞吐量与真实缓存读写延迟（Linux）
+python tests/core/bench_simulation.py --worker build/core/bin/bench_contention_worker \
+  --output-dir benchmark-results
 ```
 
-GitHub Actions 的 `Core CI` 也会在 `ubuntu-latest` 和 `windows-latest` 上运行 C、Python、C# 基准，并在 Linux x64、Linux ARM64 上运行跨进程并发争用与尾延迟基准，把 CSV 和原始延迟压缩文件作为 workflow artifact 上传。托管运行器每次实例不同，这些结果只作报告和回归观察，不作为固定性能门槛。
+GitHub Actions 的 `Core CI` 也会在 `ubuntu-latest` 和 `windows-latest` 上运行 C、Python、C# 基准，并在 Linux x64、Linux ARM64 上运行跨进程争用和模拟生成基准，把环境、CSV 和原始延迟压缩文件作为 workflow artifact 上传。托管运行器每次实例不同，这些结果只作报告和回归观察，不作为固定性能门槛。
 
 完整构建和测试命令见 [development.md](development.md)。

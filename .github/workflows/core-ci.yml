@@ -166,6 +166,10 @@ jobs:
         if: runner.os == 'Linux'
         run: python tests/core/bench_contention.py --worker "$CSM_BENCH_CONTENTION" --output-dir benchmark-results
 
+      - name: Simulation and cache contention benchmark (Linux)
+        if: runner.os == 'Linux'
+        run: python tests/core/bench_simulation.py --worker "$CSM_BENCH_CONTENTION" --output-dir benchmark-results
+
       - uses: actions/upload-artifact@v4
         if: matrix.name != 'windows-x86'
         with:
@@ -208,6 +212,22 @@ jobs:
             addons/MassData-Parameter/lib/linux64/libcsm_massdata.x64.so \
             addons/MassData-Parameter/lib/linux-arm64/libcsm_massdata.arm64.so \
             addons/MassData-Parameter/lib/nilinuxrt64/libcsm_massdata.x64.so
+          bash scripts/check_linux_runtime_deps.sh \
+            addons/MassData-Parameter/lib/linux64/libcsm_massdata.x64.so \
+            addons/MassData-Parameter/lib/linux-arm64/libcsm_massdata.arm64.so \
+            addons/MassData-Parameter/lib/nilinuxrt64/libcsm_massdata.x64.so
+
+      - name: Load x64 libraries on glibc 2.17
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/workspace:ro" -w /workspace \
+            quay.io/pypa/manylinux2014_x86_64 bash -c '
+              set -e
+              ldd --version | head -n 1
+              for lib in addons/MassData-Parameter/lib/{linux64,nilinuxrt64}/libcsm_massdata.x64.so; do
+                ldd -r "$lib"
+                /opt/python/cp311-cp311/bin/python -c "import ctypes, os, sys; ctypes.CDLL(os.path.abspath(sys.argv[1]), mode=os.RTLD_NOW)" "$lib"
+              done
+            '
 
   thread-sanitizer:
     name: Linux ThreadSanitizer

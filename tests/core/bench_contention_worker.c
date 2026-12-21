@@ -152,7 +152,7 @@ static void fill_pattern(unsigned char *data, size_t size, unsigned seed)
     }
 }
 
-static int write_ready_and_wait(const char *dir)
+static int write_ready_and_wait_for(const char *dir, const char *gate)
 {
     char name[64];
     char path[MAX_PATH_LEN];
@@ -162,10 +162,15 @@ static int write_ready_and_wait(const char *dir)
         !write_text_file(path, "ready")) {
         return 0;
     }
-    if (!path_join(go_path, sizeof(go_path), dir, "go")) {
+    if (!path_join(go_path, sizeof(go_path), dir, gate)) {
         return 0;
     }
     return wait_file(go_path, 60000u);
+}
+
+static int write_ready_and_wait(const char *dir)
+{
+    return write_ready_and_wait_for(dir, "go");
 }
 
 static int write_latencies(const char *path, const uint64_t *values, size_t count)
@@ -382,6 +387,72 @@ static int run_reader(const char *dir, const char *size_text, const char *calls_
     return 0;
 }
 
+static int run_simulator(const char *dir, const char *count_text, const char *outfile)
+{
+    uint64_t count;
+    uint64_t calls = 0;
+    uint64_t begin;
+    uint64_t elapsed;
+    size_t size;
+    size_t expected_size;
+    unsigned char *output;
+    unsigned char *expected;
+    char argument[CSM_MASSDATA_MAX_ARGUMENT_LEN];
+    char stop_path[MAX_PATH_LEN];
+    char started_path[MAX_PATH_LEN];
+    char started_name[64];
+    char result[128];
+    int ok = 0;
+
+    snprintf(started_name, sizeof(started_name), "started.%ld", (long)get_process_id());
+    if (!parse_u64(count_text, &count) || count == 0u || count > 1000000u ||
+        !path_join(stop_path, sizeof(stop_path), dir, "simulation.stop") ||
+        !path_join(started_path, sizeof(started_path), dir, started_name)) {
+        return 2;
+    }
+    expected_size = 4u + (size_t)count * 8u;
+    output = (unsigned char *)malloc(expected_size);
+    expected = (unsigned char *)malloc(expected_size);
+    if (output == NULL || expected == NULL) {
+        free(output);
+        free(expected);
+        return 3;
+    }
+    snprintf(argument, sizeof(argument),
+             "<MassData>Sim:Sine;DT:1D DBL;Cnt:%llu;Freq:10;SR:1000",
+             (unsigned long long)count);
+    if (CSM_ConvertArgumentToMassData(argument, expected, expected_size, &size) !=
+            CSM_MASSDATA_OK || size != expected_size ||
+        !write_ready_and_wait_for(dir, "simulation.go")) {
+        goto cleanup;
+    }
+    begin = now_ns();
+    do {
+        unsigned batch;
+        for (batch = 0; batch < 32u; ++batch) {
+            if (CSM_ConvertArgumentToMassData(argument, output, expected_size, &size) !=
+                    CSM_MASSDATA_OK || size != expected_size) {
+                goto cleanup;
+            }
+            ++calls;
+        }
+        if (calls == 32u && !write_text_file(started_path, "started")) {
+            goto cleanup;
+        }
+    } while (!file_exists(stop_path));
+    elapsed = now_ns() - begin;
+    if (memcmp(output, expected, expected_size) != 0 || elapsed == 0u) {
+        goto cleanup;
+    }
+    snprintf(result, sizeof(result), "%llu,%llu\n",
+             (unsigned long long)calls, (unsigned long long)elapsed);
+    ok = write_text_file(outfile, result);
+cleanup:
+    free(output);
+    free(expected);
+    return ok ? 0 : 4;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 5 && strcmp(argv[1], "init") == 0) {
@@ -393,10 +464,14 @@ int main(int argc, char **argv)
     if (argc == 7 && strcmp(argv[1], "reader") == 0) {
         return run_reader(argv[2], argv[3], argv[4], argv[5], argv[6]);
     }
+    if (argc == 5 && strcmp(argv[1], "simulator") == 0) {
+        return run_simulator(argv[2], argv[3], argv[4]);
+    }
     fprintf(stderr,
             "usage: %s init <dir> <capacity> <size>\n"
             "       %s writer <dir> <size> <calls> <warmup> <outfile>\n"
-            "       %s reader <dir> <size> <calls> <warmup> <outfile>\n",
-            argv[0], argv[0], argv[0]);
+            "       %s reader <dir> <size> <calls> <warmup> <outfile>\n"
+            "       %s simulator <dir> <count> <outfile>\n",
+            argv[0], argv[0], argv[0], argv[0]);
     return 2;
 }

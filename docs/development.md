@@ -80,6 +80,9 @@ ARM64 使用 `quay.io/pypa/manylinux2014_aarch64`、`CSM_LIB_DIR=linux-arm64`、
 bash scripts/check_linux_glibc.sh 2.17 \
   addons/MassData-Parameter/lib/linux64/libcsm_massdata.x64.so \
   addons/MassData-Parameter/lib/linux-arm64/libcsm_massdata.arm64.so
+bash scripts/check_linux_runtime_deps.sh \
+  addons/MassData-Parameter/lib/linux64/libcsm_massdata.x64.so \
+  addons/MassData-Parameter/lib/linux-arm64/libcsm_massdata.arm64.so
 ```
 
 ## 手动交叉编译
@@ -181,6 +184,15 @@ python tests/core/bench_contention.py --worker build/core/bin/bench_contention_w
 
 默认运行 64 B、4 KiB、64 KiB 三个载荷用例，输出 `contention_summary.csv` 与 `contention_raw.csv.gz`；加 `--smoke` 可运行短用例验证测试框架。
 
+模拟生成与真实缓存读写对照基准使用同一个工作进程：
+
+```bash
+python tests/core/bench_simulation.py --worker build/core/bin/bench_contention_worker --output-dir benchmark-results
+ctest --test-dir build/core -R '^simulation_benchmark_smoke$' --output-on-failure
+```
+
+基准输出环境、模拟吞吐量、缓存延迟摘要及原始数据；运行结构和指标定义见 [performance.md](performance.md)。
+
 C# 核心测试包装位于 `tests/core/csharp/CsmMassData/`，需要 .NET 8 SDK。MSTest 测试项目使用 `Microsoft.NET.Test.Sdk`、`MSTest.TestAdapter` 和 `MSTest.TestFramework` 三个标准包，需要从 NuGet 还原。检查程序不依赖包：
 
 ```powershell
@@ -199,8 +211,10 @@ dotnet test tests\core\csharp\mstest\CsmMassData.Tests.sln -c Release
 - 标准 MSTest、Python 核心测试、C# 示例构建和示例跨语言检查。
 - C、Python、C# 基准，结果作为 workflow artifact 上传。
 - Linux runner 上的跨进程并发争用与尾延迟基准，结果作为 workflow artifact 上传。
+- Linux runner 上的模拟生成吞吐量及其与真实缓存读写并发的延迟对照，结果作为 workflow artifact 上传。
 - Linux ThreadSanitizer 构建和原生并发测试。
 - Linux 共享库 glibc 基线检查：统计已提交 `linux64`/`linux-arm64`/`nilinuxrt64` 共享库的 `GLIBC_*` 符号版本上限，超过 2.17 时失败。
+- Linux 共享库直接运行时依赖白名单检查；在 manylinux2014 x64 容器以 glibc 2.17 加载已提交的 `linux64` 和 `nilinuxrt64` 库。ARM64 只做 ELF 检查，不在该容器中加载。
 - Windows 运行时依赖检查：确认构建出的 Windows 共享库仅导入 `KERNEL32.dll`（以及核心库之间的依赖）。
 - POSIX 目录权限与符号链接拒绝测试。
 - Linux ARM64 job 覆盖 ARM64 Linux 用户态构建、原生/跨进程测试、Python/.NET 检查与示例检查。
