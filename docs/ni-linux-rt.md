@@ -10,6 +10,8 @@
 
 APT 路线使用新版 SDK，**不是旧 Windows 2017 SDK 的等价替换**。新版 sysroot 可能生成需要更高 glibc 版本的库，因此仍按项目原来的 2.17 上限检查。
 
+[Ubuntu 托管试跑](https://github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/actions/runs/51002199240) 安装了 `ni-linuxrt-toolchain` `26.5.0.49352-0+f200`（GCC 13.4.0）。交叉编译成功，产物通过了 ELF 架构、运行时名字和读写导出符号检查，但要求 `GLIBC_2.38`，超过项目的 `GLIBC_2.17` 上限，因此没有上传候选库。若要继续支持 2.17，应换用面向旧目标系统的 NI SDK 并重新检查，而不是放宽检查来发布此产物。
+
 ## 2. 生成候选文件
 
 推送此 workflow 文件的变更，或在以 `Dev_2026Q4` 为目标的 PR 中更新核心与检查脚本，都会触发构建。打开仓库的 **Actions → Build NI Linux RT candidate** 查看任务。仓库默认分支包含此 workflow 后，也可以从 Actions 页面手动触发。
