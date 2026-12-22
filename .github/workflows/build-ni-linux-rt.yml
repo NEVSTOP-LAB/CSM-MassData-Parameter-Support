@@ -31,23 +31,32 @@ jobs:
             --output $archive `
             'https://download.ni.com/support/softlib/labview/labview_rt/2017/Linux%20Toolchains/win32/oecore-i686-core2-64-toolchain-5.0.tar.bz2'
           if ($LASTEXITCODE -ne 0) { throw 'Download of the NI Linux RT 2017 x64 SDK failed.' }
-          Get-FileHash -Algorithm SHA256 $archive | Format-List Algorithm, Hash
+          $expected = '57EB8BC613CAD9B34FC377860EE472999A92B7FD1D76BC100FE78A38AC8133AC'
+          $actual = (Get-FileHash -Algorithm SHA256 $archive).Hash
+          if ($actual -ne $expected) { throw "Unexpected NI SDK SHA-256: $actual" }
 
-      - name: Cross-compile the core shared library
+      - name: Extract the NI SDK
+        timeout-minutes: 5
         shell: pwsh
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'oecore-i686-core2-64-toolchain-5.0.tar.bz2'
           $extracted = Join-Path $env:RUNNER_TEMP 'nilrt-sdk'
-          New-Item -ItemType Directory -Path $extracted | Out-Null
-          tar.exe -xf $archive -C $extracted
-          if ($LASTEXITCODE -ne 0) { throw 'Extracting the NI Linux RT 2017 x64 SDK failed.' }
+          $sevenZip = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+          & $sevenZip x -y "-o$env:RUNNER_TEMP" $archive
+          if ($LASTEXITCODE -ne 0) { throw 'Decompressing the NI SDK failed.' }
+          $tar = Join-Path $env:RUNNER_TEMP 'oecore-i686-core2-64-toolchain-5.0.tar'
+          & $sevenZip x -y "-o$extracted" $tar
+          if ($LASTEXITCODE -ne 0) { throw 'Extracting the NI SDK tar failed.' }
           $sysroots = @(Get-ChildItem -LiteralPath $extracted -Directory -Recurse -Filter sysroots |
             Where-Object { Test-Path (Join-Path $_.FullName 'core2-64-nilrt-linux\usr\include') })
           if ($sysroots.Count -ne 1) { throw 'Expected exactly one NI Linux RT x64 SDK sysroots directory.' }
-          $env:NILRT_SDK_ROOT = $sysroots[0].Parent.FullName
-          $hostBin = Join-Path $sysroots[0].FullName 'i686-nilrtsdk-mingw32\usr\bin'
-          $env:PATH = "$hostBin;$env:PATH"
+          "NILRT_SDK_ROOT=$($sysroots[0].Parent.FullName)" >> $env:GITHUB_ENV
+          (Join-Path $sysroots[0].FullName 'i686-nilrtsdk-mingw32\usr\bin') >> $env:GITHUB_PATH
 
+      - name: Cross-compile the core shared library
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
           cmake -S core -B build/ni-linux-rt -G Ninja `
             -DCMAKE_TOOLCHAIN_FILE=cmake/ni-linux-rt-x64.cmake `
             -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCSM_BUILD_FEATURE_EXAMPLE=OFF
