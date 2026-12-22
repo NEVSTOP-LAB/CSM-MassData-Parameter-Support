@@ -10,6 +10,12 @@
 
 **为什么不继续用 Ubuntu APT 安装新版 SDK？** [Ubuntu 托管试跑](https://github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/actions/runs/51002199240) 用 `ni-ubuntu2404-drivers-2026Q3.deb` 注册 NI 静态源，成功安装 `ni-linuxrt-toolchain` `26.5.0.49352-0+f200`（GCC 13.4.0）并交叉编译。但产物要求 `GLIBC_2.38`，超过 `GLIBC_2.17` 上限，因此没有上传候选库。
 
+### Ubuntu + 旧 sysroot 实验
+
+[独立试跑](https://github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/actions/runs/51018173018) 使用 Ubuntu 24.04 自带的 GCC，只从上面的 2017 SDK 解出目标 sysroot（不运行其中的 Windows 编译器）。编译时确认启动对象和链接的 `libc.so.6` 都来自该 sysroot。产物最高需要 `GLIBC_2.17`，通过了 ELF 和依赖检查，也在 manylinux2014 容器里立即解析符号并成功加载，报告 C ABI 版本为 `2`。
+
+实验工作流 `try-nilrt-ubuntu.yml` 只上传 `nilrt-ubuntu-candidate-<构建提交 SHA>`，不写回仓库，不替换现行 Windows 发布路径。容器验证不等于上机验证；切换发布路径之前，用该候选库在旧 NILRT 设备上复测。
+
 ## 2. 生成候选文件
 
 推送核心、测试、相关脚本或工作流变更后，在 **Actions → Publish core libraries** 查看 NI 构建和回写结果。以 `Dev_2026Q4` 为目标的 PR 中若修改相关文件，**Build NI Linux RT candidate** 单独生成候选文件，不回写。仓库默认分支包含此 workflow 后，也可以从 Actions 页面手动触发候选构建。
