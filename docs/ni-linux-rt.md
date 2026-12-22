@@ -14,7 +14,7 @@
 
 [独立试跑](https://github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/actions/runs/51018173018) 使用 Ubuntu 24.04 自带的 GCC，只从上面的 2017 SDK 解出目标 sysroot（不运行其中的 Windows 编译器）。编译时确认启动对象和链接的 `libc.so.6` 都来自该 sysroot。产物最高需要 `GLIBC_2.17`，通过了 ELF 和依赖检查，也在 manylinux2014 容器里立即解析符号并成功加载，报告 C ABI 版本为 `2`。
 
-实验工作流 `try-nilrt-ubuntu.yml` 只上传 `nilrt-ubuntu-candidate-<构建提交 SHA>`，不写回仓库，不替换现行 Windows 发布路径。容器验证不等于上机验证；切换发布路径之前，用该候选库在旧 NILRT 设备上复测。
+项目维护者确认该次运行的候选库在 NILRT 真机上验证可用；设备型号和运行时版本未记录。实验工作流 `try-nilrt-ubuntu.yml` 只上传 `nilrt-ubuntu-candidate-<构建提交 SHA>`，不写回仓库，现行发布仍使用已验证的 Windows 路径。
 
 ## 2. 生成候选文件
 
