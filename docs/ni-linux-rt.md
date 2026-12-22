@@ -2,7 +2,7 @@
 
 正式发布在 GitHub 托管的 Ubuntu 24.04 runner 上构建并检查 NILRT（NI Linux Real-Time x64）的 `.so`。**Ubuntu 是编译机器，NILRT 才是运行目标。** 编译使用 2017 SDK 的目标 sysroot（目标系统的头文件和运行库），保留 `GLIBC_2.17` 上限以兼容旧设备。
 
-`build-ni-linux-rt.yml` 负责生成和检查产物，本身不写仓库。自动发布时，`publish-core-libraries.yml` 调用同一个流程；所有平台构建成功且源文件未在构建期间更新时，发布任务将通过检查的两个 NILRT 库文件同步到触发分支的 `addons/MassData-Parameter/lib/nilinuxrt64`。
+`publish-core-libraries.yml` 的 matrix 包含五个目标，`nilrt-x64` 与 Win32、Win64、桌面 Linux x64 和 ARM64 一起列出。NILRT 这一行与独立的候选工作流 `build-ni-linux-rt.yml` 共用 [`scripts/build_nilrt_ubuntu.sh`](../scripts/build_nilrt_ubuntu.sh)，不走桌面 Linux 的 manylinux 编译步骤。五个目标全部通过且源文件未在构建期间更新时，发布任务才把两个 NILRT 库文件写回触发分支的 `addons/MassData-Parameter/lib/nilinuxrt64`。
 
 ## 1. 准备 SDK
 
@@ -23,14 +23,14 @@
 同一个 Ubuntu 任务完成两步：
 
 1. **编译并暂存**：用 CMake 和 Ninja 构建，检查启动对象和链接的 `libc.so.6` 都来自目标 sysroot，再将 `.so` 和 `.so.1` 复制成两个独立文件。`.so.1` 是库声明的运行时名字。
-2. **检查并上传**：检查 ELF 架构、运行时名字和依赖，确认所需 glibc 符号版本不高于 2.17，并在 glibc 2.17 容器里加载库、解析读写符号及调用 ABI 版本接口。全部通过才上传 `nilinuxrt64-candidate-<构建提交 SHA>`。
+2. **检查并上传**：检查 ELF 架构、运行时名字和依赖，确认所需 glibc 符号版本不高于 2.17，并在 glibc 2.17 容器里加载库、解析读写符号及调用 ABI 版本接口。通过后，正式发布上传 `core-library-nilrt-x64`，其中 `nilrt-x64.tar` 包含 `nilinuxrt64/`；独立候选流程上传 `nilinuxrt64-candidate-<构建提交 SHA>`，不写回仓库。
 
 ### 本地复用同一构建配置
 
-在 Ubuntu 24.04 x64 上准备 GCC、CMake、Ninja、binutils、curl、GNU tar 和 Docker。参照 [构建工作流](../.github/workflows/build-ni-linux-rt.yml) 的三个 `run:` 段从仓库根目录依次运行：下载并校验归档、指定 sysroot 构建、检查并加载。工作流通过 `GITHUB_ENV` 把 `NILRT_SYSROOT` 传给下一步；本地使用 `export NILRT_SYSROOT=实际的绝对路径`，并把 `RUNNER_TEMP` 设成专用的临时目录。安装前缀下的 `linux64` 只是 CMake 暂存目录。更换 SDK 时使用新的构建目录，不要复用旧的 CMake 缓存。
+在 Ubuntu 24.04 x64 上准备 GCC、CMake、Ninja、binutils、curl、GNU tar 和 Docker，从仓库根目录运行 `bash scripts/build_nilrt_ubuntu.sh`。脚本使用独立的临时构建目录；通过检查后，两个库文件保存在 `package/nilinuxrt64/`，头文件保存在 `package/include/`。
 
 ## 3. 在设备上验证
 
-从成功的 Actions 运行页面下载 `nilinuxrt64-candidate-<构建提交 SHA>`。把两个库文件放到 NI Linux RT x64 测试设备的独立目录，不覆盖已部署的库。让 LabVIEW 测试程序明确加载该目录下的新库，确认能写入并读回已知数据；再在同一进程通过不同路径加载两份库，确认同一区域的数据和最近读取状态一致。
+从成功的 Actions 运行页面下载 `nilinuxrt64-candidate-<构建提交 SHA>`，或从正式发布的 `core-library-nilrt-x64` 解出 `nilrt-x64.tar` 中的两个库文件。把它们放到 NILRT 测试设备的独立目录，不覆盖已部署的库。让 LabVIEW 测试程序明确加载该目录下的新库，确认能写入并读回已知数据；再在同一进程通过不同路径加载两份库，确认同一区域的数据和最近读取状态一致。
 
 记录设备型号、NI Linux RT 和 LabVIEW RT 版本、Actions 运行链接及产物对应的提交 SHA，并记录结果。**ELF 检查不是设备验证。**更换 SDK 或修改兼容性基线时，先用候选构建重新上机验证，再将变更合入自动发布流程。
