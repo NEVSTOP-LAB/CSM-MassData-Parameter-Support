@@ -1,0 +1,77 @@
+name: Build NI Linux RT candidate
+
+on:
+  push:
+    paths:
+      - '.github/workflows/build-ni-linux-rt.yml'
+  pull_request:
+    branches: [Dev_2026Q4]
+    paths:
+      - 'core/**'
+      - 'scripts/check_linux_glibc.sh'
+      - 'scripts/check_linux_runtime_deps.sh'
+      - '.github/workflows/build-ni-linux-rt.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the NI Linux RT x64 SDK
+        shell: bash
+        run: |
+          bundle="$RUNNER_TEMP/NILinux2026Q3DeviceDrivers.zip"
+          repo_package=ni-ubuntu2404-drivers-2026Q3.deb
+          curl --fail --location --retry 2 --max-time 120 --proto '=https' --proto-redir '=https' \
+            --output "$bundle" \
+            https://download.ni.com/support/softlib/MasterRepository/LinuxDrivers2026Q3/NILinux2026Q3DeviceDrivers.zip
+          unzip -o "$bundle" "$repo_package" -d "$RUNNER_TEMP"
+          sudo apt-get install -y --no-install-recommends "$RUNNER_TEMP/$repo_package"
+          sudo apt-get update -o APT::Update::Error-Mode=any
+          apt-cache policy ni-linuxrt-toolchain
+          sudo apt-get install -y --no-install-recommends ni-linuxrt-toolchain
+          dpkg-query -W ni-linuxrt-toolchain
+
+      - name: Cross-compile the core shared library
+        shell: bash
+        run: |
+          cmake -S core -B build/ni-linux-rt -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/ni-linux-rt-x64.cmake \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCSM_BUILD_FEATURE_EXAMPLE=OFF
+          cmake --build build/ni-linux-rt --parallel
+          cmake --install build/ni-linux-rt --prefix "$PWD/build/ni-linux-rt-install"
+          mkdir -p build/nilinuxrt64
+          prefix=build/ni-linux-rt-install/linux64/libcsm_massdata.x64.so
+          cp -L "$prefix" "$prefix.1" build/nilinuxrt64/
+
+      - name: Check the target ABI and dependencies
+        shell: bash
+        env:
+          LC_ALL: C
+        run: |
+          lib=build/nilinuxrt64/libcsm_massdata.x64.so
+          cmp "$lib" "$lib.1"
+          header="$(readelf -h "$lib")"
+          grep -E 'Class:[[:space:]]+ELF64$' <<< "$header"
+          grep -E 'Type:[[:space:]]+DYN([[:space:]]|$)' <<< "$header"
+          grep -E 'Machine:[[:space:]]+Advanced Micro Devices X86-64$' <<< "$header"
+          dynamic="$(readelf -d "$lib")"
+          grep -E '\(SONAME\).*\[libcsm_massdata\.x64\.so\.1\]' <<< "$dynamic"
+          exports="$(nm -D --defined-only "$lib")"
+          for symbol in CSM_MassDataGetAbiVersion CSM_ConvertMassDataToArgument CSM_ConvertArgumentToMassData; do
+            grep -E "[[:space:]]T[[:space:]]+$symbol$" <<< "$exports"
+          done
+          bash scripts/check_linux_glibc.sh 2.17 "$lib"
+          bash scripts/check_linux_runtime_deps.sh "$lib"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nilinuxrt64-candidate-${{ github.sha }}
+          path: build/nilinuxrt64/
+          if-no-files-found: error

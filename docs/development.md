@@ -109,7 +109,7 @@ zig cc -target x86_64-linux-gnu -std=c11 -O2 -fPIC -pthread `
 
 32 位 Windows 目标使用 `-target x86-windows-gnu` 并输出到 `build/win32`；32 位 Linux 使用 `-target x86-linux-gnu` 和 `build/linux32`。核心区域容量上限为 1 GiB；32 位进程仍必须能映射整个数据区。
 
-Linux RT 目标需要使用实际设备或目标 SDK 的工具链，不能在 x86 Linux 桌面上代替验证。
+Linux RT 目标使用目标 SDK 工具链，设备验证不能由 x86 Linux 桌面替代。候选库的 GitHub Actions 构建和本地复用方法见 [NI Linux RT x64 交叉编译](ni-linux-rt.md)。
 
 ## 测试
 
