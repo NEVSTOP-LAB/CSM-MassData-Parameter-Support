@@ -18,43 +18,67 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: windows-2022
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install the NI Linux RT x64 SDK
-        shell: bash
+      - name: Download the NI Linux RT 2017 x64 SDK
+        shell: pwsh
         run: |
-          bundle="$RUNNER_TEMP/NILinux2026Q3DeviceDrivers.zip"
-          repo_package=ni-ubuntu2404-drivers-2026Q3.deb
-          curl --fail --location --retry 2 --max-time 120 --proto '=https' --proto-redir '=https' \
-            --output "$bundle" \
-            https://download.ni.com/support/softlib/MasterRepository/LinuxDrivers2026Q3/NILinux2026Q3DeviceDrivers.zip
-          entries="$(unzip -Z1 "$bundle")"
-          mapfile -t matches < <(printf '%s\n' "$entries" | grep -E '(^|/)ni-ubuntu2404-drivers-2026Q3\.deb$')
-          if [[ ${#matches[@]} -ne 1 ]]; then
-            printf 'Expected one %s in the NI bundle; archive entries:\n%s\n' "$repo_package" "$entries" >&2
-            exit 1
-          fi
-          unzip -j "$bundle" "${matches[0]}" -d "$RUNNER_TEMP"
-          sudo apt-get install -y --no-install-recommends "$RUNNER_TEMP/$repo_package"
-          sudo apt-get update -o APT::Update::Error-Mode=any
-          apt-cache policy ni-linuxrt-toolchain
-          sudo apt-get install -y --no-install-recommends ni-linuxrt-toolchain
-          dpkg-query -W ni-linuxrt-toolchain
+          $archive = Join-Path $env:RUNNER_TEMP 'oecore-i686-core2-64-toolchain-5.0.tar.bz2'
+          curl.exe --fail --location --retry 2 --max-time 300 --proto '=https' --proto-redir '=https' `
+            --output $archive `
+            'https://download.ni.com/support/softlib/labview/labview_rt/2017/Linux%20Toolchains/win32/oecore-i686-core2-64-toolchain-5.0.tar.bz2'
+          if ($LASTEXITCODE -ne 0) { throw 'Download of the NI Linux RT 2017 x64 SDK failed.' }
+          Get-FileHash -Algorithm SHA256 $archive | Format-List Algorithm, Hash
 
       - name: Cross-compile the core shared library
-        shell: bash
+        shell: pwsh
         run: |
-          cmake -S core -B build/ni-linux-rt -G Ninja \
-            -DCMAKE_TOOLCHAIN_FILE=cmake/ni-linux-rt-x64.cmake \
+          $archive = Join-Path $env:RUNNER_TEMP 'oecore-i686-core2-64-toolchain-5.0.tar.bz2'
+          $extracted = Join-Path $env:RUNNER_TEMP 'nilrt-sdk'
+          New-Item -ItemType Directory -Path $extracted | Out-Null
+          tar.exe -xf $archive -C $extracted
+          if ($LASTEXITCODE -ne 0) { throw 'Extracting the NI Linux RT 2017 x64 SDK failed.' }
+          $sysroots = @(Get-ChildItem -LiteralPath $extracted -Directory -Recurse -Filter sysroots |
+            Where-Object { Test-Path (Join-Path $_.FullName 'core2-64-nilrt-linux\usr\include') })
+          if ($sysroots.Count -ne 1) { throw 'Expected exactly one NI Linux RT x64 SDK sysroots directory.' }
+          $env:NILRT_SDK_ROOT = $sysroots[0].Parent.FullName
+          $hostBin = Join-Path $sysroots[0].FullName 'i686-nilrtsdk-mingw32\usr\bin'
+          $env:PATH = "$hostBin;$env:PATH"
+
+          cmake -S core -B build/ni-linux-rt -G Ninja `
+            -DCMAKE_TOOLCHAIN_FILE=cmake/ni-linux-rt-x64.cmake `
             -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCSM_BUILD_FEATURE_EXAMPLE=OFF
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build/ni-linux-rt --parallel
-          cmake --install build/ni-linux-rt --prefix "$PWD/build/ni-linux-rt-install"
-          mkdir -p build/nilinuxrt64
-          prefix=build/ni-linux-rt-install/linux64/libcsm_massdata.x64.so
-          cp -L "$prefix" "$prefix.1" build/nilinuxrt64/
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $install = Join-Path $PWD 'build\ni-linux-rt-install'
+          cmake --install build/ni-linux-rt --prefix $install
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $candidate = New-Item -ItemType Directory -Path 'build\nilinuxrt64'
+          foreach ($name in @('libcsm_massdata.x64.so', 'libcsm_massdata.x64.so.1')) {
+            $source = Join-Path $install "linux64\$name"
+            [IO.File]::WriteAllBytes((Join-Path $candidate.FullName $name), [IO.File]::ReadAllBytes($source))
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nilinuxrt64-unchecked
+          path: build/nilinuxrt64/
+          if-no-files-found: error
+          retention-days: 1
+
+  check-elf:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: nilinuxrt64-unchecked
+          path: build/nilinuxrt64
 
       - name: Check the target ABI and dependencies
         shell: bash
