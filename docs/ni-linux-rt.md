@@ -6,7 +6,7 @@
 
 ## 1. 准备 SDK
 
-工作流使用 [NI 2017 Windows x64 工具链归档](https://download.ni.com/support/softlib/labview/labview_rt/2017/Linux%20Toolchains/win32/oecore-i686-core2-64-toolchain-5.0.tar.bz2)；选择 Windows 是因为归档里的编译器是 Windows 可执行文件。参考 [NI 工具链配置指南](https://nilrt-docs.ni.com/cross_compile/config_vs_code.html)。
+工作流使用 [NI 2017 Windows x64 工具链归档](https://download.ni.com/support/softlib/labview/labview_rt/2017/Linux%20Toolchains/win32/oecore-i686-core2-64-toolchain-5.0.tar.bz2)；选择 Windows 是因为归档里的编译器是 Windows 可执行文件。下载后对照已固定的 SHA-256，再用 7-Zip 分两层解包，方法参见 [NI 工具链配置指南](https://nilrt-docs.ni.com/cross_compile/config_vs_code.html)。
 
 **为什么不继续用 Ubuntu APT 安装新版 SDK？** [Ubuntu 托管试跑](https://github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/actions/runs/51002199240) 用 `ni-ubuntu2404-drivers-2026Q3.deb` 注册 NI 静态源，成功安装 `ni-linuxrt-toolchain` `26.5.0.49352-0+f200`（GCC 13.4.0）并交叉编译。但产物要求 `GLIBC_2.38`，超过 `GLIBC_2.17` 上限，因此没有上传候选库。
 
@@ -18,6 +18,8 @@
 
 1. **Windows 构建**：下载并解包 NI SDK，用 CMake 和 Ninja 交叉编译，把 `.so` 和 `.so.1` 复制成两个独立文件。`.so.1` 是库声明的运行时名字。
 2. **Ubuntu 检查 ELF**：检查两个文件内容一致、是 x86-64 共享库、运行时名字和读写导出符号正确、依赖符合允许列表，且所需 glibc 符号版本不高于 2.17。通过后才上传 `nilinuxrt64-candidate-<构建提交 SHA>`；`nilinuxrt64-unchecked` 只是任务间传递的文件，不用于部署。
+
+[首次通过的托管构建](https://github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/actions/runs/51007191543) 使用 NI GCC 4.9.2，产物所需的最高 glibc 符号版本为 `GLIBC_2.17`。该产物可用于设备验证，尚未验证实际设备上的运行行为。
 
 ### 本地复用同一构建配置
 
