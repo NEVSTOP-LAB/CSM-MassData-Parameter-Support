@@ -31,7 +31,13 @@ jobs:
           curl --fail --location --retry 2 --max-time 120 --proto '=https' --proto-redir '=https' \
             --output "$bundle" \
             https://download.ni.com/support/softlib/MasterRepository/LinuxDrivers2026Q3/NILinux2026Q3DeviceDrivers.zip
-          unzip -o "$bundle" "$repo_package" -d "$RUNNER_TEMP"
+          entries="$(unzip -Z1 "$bundle")"
+          mapfile -t matches < <(printf '%s\n' "$entries" | grep -E '(^|/)ni-ubuntu2404-drivers-2026Q3\.deb$')
+          if [[ ${#matches[@]} -ne 1 ]]; then
+            printf 'Expected one %s in the NI bundle; archive entries:\n%s\n' "$repo_package" "$entries" >&2
+            exit 1
+          fi
+          unzip -j "$bundle" "${matches[0]}" -d "$RUNNER_TEMP"
           sudo apt-get install -y --no-install-recommends "$RUNNER_TEMP/$repo_package"
           sudo apt-get update -o APT::Update::Error-Mode=any
           apt-cache policy ni-linuxrt-toolchain
