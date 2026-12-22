@@ -8,12 +8,14 @@ on:
       - 'core/src/**'
       - 'core/include/**'
       - 'core/CMakeLists.txt'
+      - 'core/cmake/ni-linux-rt-x64.cmake'
       - 'tests/**'
       - 'example/multi-language/native/csm_feature.c'
       - 'example/multi-language/native/csm_feature.h'
       - 'example/multi-language/csharp/CsmFeature/**'
       - 'example/multi-language/python/csm_feature.py'
       - 'scripts/**'
+      - '.github/workflows/build-ni-linux-rt.yml'
       - '.github/workflows/publish-core-libraries.yml'
 
 permissions:
@@ -49,10 +51,10 @@ jobs:
             exit 1
           fi
           if ! git diff --quiet "$base" "$GITHUB_SHA" -- \
-              core/src core/include core/CMakeLists.txt \
+              core/src core/include core/CMakeLists.txt core/cmake/ni-linux-rt-x64.cmake \
               tests \
               scripts \
-              .github/workflows/publish-core-libraries.yml \
+              .github/workflows/build-ni-linux-rt.yml .github/workflows/publish-core-libraries.yml \
               'example/multi-language/native/csm_feature.c' \
               'example/multi-language/native/csm_feature.h' \
               'example/multi-language/csharp/CsmFeature' \
@@ -249,8 +251,13 @@ jobs:
           path: ${{ matrix.name }}-examples.tar
           if-no-files-found: error
 
+  build-ni-linux-rt:
+    needs: changes
+    if: needs.changes.outputs.publish == 'true'
+    uses: ./.github/workflows/build-ni-linux-rt.yml
+
   publish:
-    needs: build
+    needs: [build, build-ni-linux-rt]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -272,14 +279,19 @@ jobs:
           path: example-artifacts
           merge-multiple: true
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: nilinuxrt64-candidate-${{ github.sha }}
+          path: ni-linux-rt-artifacts
+
       - name: Commit libraries and examples
         shell: bash
         run: |
           if ! git diff --quiet "$GITHUB_SHA" HEAD -- \
-              core/src core/include core/CMakeLists.txt \
+              core/src core/include core/CMakeLists.txt core/cmake/ni-linux-rt-x64.cmake \
               tests \
               scripts \
-              .github/workflows/publish-core-libraries.yml \
+              .github/workflows/build-ni-linux-rt.yml .github/workflows/publish-core-libraries.yml \
               'example/multi-language/native/csm_feature.c' \
               'example/multi-language/native/csm_feature.h' \
               'example/multi-language/csharp/CsmFeature' \
@@ -290,6 +302,8 @@ jobs:
           for archive in artifacts/*.tar; do
             tar -xf "$archive" -C addons/MassData-Parameter/lib
           done
+          cp ni-linux-rt-artifacts/libcsm_massdata.x64.so ni-linux-rt-artifacts/libcsm_massdata.x64.so.1 \
+            addons/MassData-Parameter/lib/nilinuxrt64/
           rm -rf \
             "example/multi-language/native/win32" "example/multi-language/native/win64" \
             "example/multi-language/csharp/win32" "example/multi-language/csharp/win64" \
@@ -300,6 +314,7 @@ jobs:
           git add addons/MassData-Parameter/lib/include/csm_massdata.h \
             addons/MassData-Parameter/lib/win32 addons/MassData-Parameter/lib/win64 \
             addons/MassData-Parameter/lib/linux64 addons/MassData-Parameter/lib/linux-arm64 \
+            addons/MassData-Parameter/lib/nilinuxrt64 \
             "example/multi-language/native/win32" "example/multi-language/native/win64" \
             "example/multi-language/csharp/win32" "example/multi-language/csharp/win64" \
             "example/multi-language/python/win32" "example/multi-language/python/win64"

@@ -1,9 +1,6 @@
 name: Build NI Linux RT candidate
 
 on:
-  push:
-    paths:
-      - '.github/workflows/build-ni-linux-rt.yml'
   pull_request:
     branches: [Dev_2026Q4]
     paths:
@@ -12,6 +9,7 @@ on:
       - 'scripts/check_linux_runtime_deps.sh'
       - '.github/workflows/build-ni-linux-rt.yml'
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
