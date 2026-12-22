@@ -28,7 +28,7 @@ $env:NILRT_SDK_ROOT = 'C:\build\17.0\x64'
 $env:PATH = "$env:NILRT_SDK_ROOT\sysroots\i686-nilrtsdk-mingw32\usr\bin;$env:PATH"
 
 cmake -S core -B build\ni-linux-rt -G Ninja `
-  -DCMAKE_TOOLCHAIN_FILE=cmake/ni-linux-rt-x64.cmake `
+  '-DCMAKE_TOOLCHAIN_FILE=cmake/ni-linux-rt-x64.cmake' `
   -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCSM_BUILD_FEATURE_EXAMPLE=OFF
 if ($LASTEXITCODE -ne 0) { throw 'CMake configuration failed.' }
 cmake --build build\ni-linux-rt --parallel
