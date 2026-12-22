@@ -53,7 +53,7 @@ Windows runner 还会在临时目录构建并运行各语言测试程序，不�
 - Windows x64：`win64/`。
 - Linux x64：`linux64/`。
 - Linux ARM64：`linux-arm64/`。
-- NI Linux RT x64：`nilinuxrt64/`，使用 [NI 2017 SDK](ni-linux-rt.md) 单独交叉编译，随核心库一起发布。
+- NILRT：`nilinuxrt64/`，使用 [Ubuntu GCC 和 2017 SDK 的目标 sysroot](ni-linux-rt.md) 单独构建，随核心库一起发布。
 
 Windows 共享库静态链接 C 运行时，不依赖 VC++ 可再发行组件，PE 导入仅包含 `KERNEL32.dll`（示例功能库另依赖 `csm_massdata`）；PE 子系统版本为 6.00。
 

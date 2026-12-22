@@ -8,7 +8,6 @@ on:
       - 'core/src/**'
       - 'core/include/**'
       - 'core/CMakeLists.txt'
-      - 'core/cmake/ni-linux-rt-x64.cmake'
       - 'tests/**'
       - 'example/multi-language/native/csm_feature.c'
       - 'example/multi-language/native/csm_feature.h'
@@ -51,7 +50,7 @@ jobs:
             exit 1
           fi
           if ! git diff --quiet "$base" "$GITHUB_SHA" -- \
-              core/src core/include core/CMakeLists.txt core/cmake/ni-linux-rt-x64.cmake \
+              core/src core/include core/CMakeLists.txt \
               tests \
               scripts \
               .github/workflows/build-ni-linux-rt.yml .github/workflows/publish-core-libraries.yml \
@@ -288,7 +287,7 @@ jobs:
         shell: bash
         run: |
           if ! git diff --quiet "$GITHUB_SHA" HEAD -- \
-              core/src core/include core/CMakeLists.txt core/cmake/ni-linux-rt-x64.cmake \
+              core/src core/include core/CMakeLists.txt \
               tests \
               scripts \
               .github/workflows/build-ni-linux-rt.yml .github/workflows/publish-core-libraries.yml \

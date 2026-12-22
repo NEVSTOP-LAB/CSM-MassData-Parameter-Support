@@ -1,4 +1,4 @@
-name: Build NI Linux RT candidate
+name: Build NILRT candidate
 
 on:
   pull_request:
@@ -15,84 +15,69 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    runs-on: windows-2022
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Download the NI Linux RT 2017 x64 SDK
-        shell: pwsh
-        run: |
-          $archive = Join-Path $env:RUNNER_TEMP 'oecore-i686-core2-64-toolchain-5.0.tar.bz2'
-          curl.exe --fail --location --retry 2 --max-time 300 --proto '=https' --proto-redir '=https' `
-            --output $archive `
-            'https://download.ni.com/support/softlib/labview/labview_rt/2017/Linux%20Toolchains/win32/oecore-i686-core2-64-toolchain-5.0.tar.bz2'
-          if ($LASTEXITCODE -ne 0) { throw 'Download of the NI Linux RT 2017 x64 SDK failed.' }
-          $expected = '57EB8BC613CAD9B34FC377860EE472999A92B7FD1D76BC100FE78A38AC8133AC'
-          $actual = (Get-FileHash -Algorithm SHA256 $archive).Hash
-          if ($actual -ne $expected) { throw "Unexpected NI SDK SHA-256: $actual" }
-
-      - name: Extract the NI SDK
-        timeout-minutes: 5
-        shell: pwsh
-        run: |
-          $archive = Join-Path $env:RUNNER_TEMP 'oecore-i686-core2-64-toolchain-5.0.tar.bz2'
-          $extracted = Join-Path $env:RUNNER_TEMP 'nilrt-sdk'
-          $sevenZip = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
-          & $sevenZip x -y "-o$env:RUNNER_TEMP" $archive
-          if ($LASTEXITCODE -ne 0) { throw 'Decompressing the NI SDK failed.' }
-          $tar = Join-Path $env:RUNNER_TEMP 'oecore-i686-core2-64-toolchain-5.0.tar'
-          & $sevenZip x -y "-o$extracted" $tar
-          if ($LASTEXITCODE -ne 0) { throw 'Extracting the NI SDK tar failed.' }
-          $sysroots = @(Get-ChildItem -LiteralPath $extracted -Directory -Recurse -Filter sysroots |
-            Where-Object { Test-Path (Join-Path $_.FullName 'core2-64-nilrt-linux\usr\include') })
-          if ($sysroots.Count -ne 1) { throw 'Expected exactly one NI Linux RT x64 SDK sysroots directory.' }
-          "NILRT_SDK_ROOT=$($sysroots[0].Parent.FullName)" >> $env:GITHUB_ENV
-          (Join-Path $sysroots[0].FullName 'i686-nilrtsdk-mingw32\usr\bin') >> $env:GITHUB_PATH
-
-      - name: Cross-compile the core shared library
-        timeout-minutes: 5
-        shell: pwsh
-        run: |
-          cmake -S core -B build/ni-linux-rt -G Ninja `
-            '-DCMAKE_TOOLCHAIN_FILE=cmake/ni-linux-rt-x64.cmake' `
-            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCSM_BUILD_FEATURE_EXAMPLE=OFF
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build build/ni-linux-rt --parallel
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $install = Join-Path $PWD 'build\ni-linux-rt-install'
-          cmake --install build/ni-linux-rt --prefix $install
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $candidate = New-Item -ItemType Directory -Path 'build\nilinuxrt64'
-          foreach ($name in @('libcsm_massdata.x64.so', 'libcsm_massdata.x64.so.1')) {
-            $source = Join-Path $install "linux64\$name"
-            [IO.File]::WriteAllBytes((Join-Path $candidate.FullName $name), [IO.File]::ReadAllBytes($source))
-          }
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: nilinuxrt64-unchecked
-          path: build/nilinuxrt64/
-          if-no-files-found: error
-          retention-days: 1
-
-  check-elf:
-    needs: build
+  candidate:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      LC_ALL: C
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: nilinuxrt64-unchecked
-          path: build/nilinuxrt64
 
-      - name: Check the target ABI and dependencies
+      - name: Extract the original 2017 target sysroot
         shell: bash
-        env:
-          LC_ALL: C
         run: |
-          lib=build/nilinuxrt64/libcsm_massdata.x64.so
+          archive="$RUNNER_TEMP/nilrt-2017.tar.bz2"
+          curl --fail --location --retry 2 --max-time 180 --proto '=https' --proto-redir '=https' \
+            --output "$archive" \
+            'https://download.ni.com/support/softlib/labview/labview_rt/2017/Linux%20Toolchains/win32/oecore-i686-core2-64-toolchain-5.0.tar.bz2'
+          printf '%s  %s\n' 57eb8bc613cad9b34fc377860ee472999a92b7fd1d76bc100fe78a38ac8133ac "$archive" | sha256sum --check
+
+          members="$RUNNER_TEMP/nilrt-2017-members"
+          tar -tjf "$archive" > "$members"
+          mapfile -t roots < <(grep -E '(^|/)sysroots/core2-64-nilrt-linux/$' "$members")
+          if [[ ${#roots[@]} != 1 ]]; then
+            echo 'Expected exactly one 2017 NILRT target sysroot in the SDK.' >&2
+            exit 1
+          fi
+          extracted="$RUNNER_TEMP/nilrt-2017"
+          mkdir "$extracted"
+          tar -xjf "$archive" -C "$extracted" "${roots[0]}"
+          sysroot="$(realpath "$extracted/${roots[0]}")"
+          test -f "$sysroot/usr/include/features.h"
+          printf 'NILRT_SYSROOT=%s\n' "$sysroot" >> "$GITHUB_ENV"
+
+      - name: Compile with Ubuntu GCC and the 2017 target libraries
+        shell: bash
+        run: |
+          mapfile -t startup_objects < <(find "$NILRT_SYSROOT" -name crti.o)
+          if [[ ${#startup_objects[@]} != 1 ]]; then
+            echo 'Expected exactly one target crti.o in the NILRT sysroot.' >&2
+            exit 1
+          fi
+          crt_dir="$(dirname "${startup_objects[0]}")"
+          gcc --version
+          gcc_args=(--sysroot="$NILRT_SYSROOT" "-B$crt_dir/")
+          if [[ "$(gcc "${gcc_args[@]}" -print-file-name=crti.o)" != "${startup_objects[0]}" ]]; then
+            echo 'GCC did not select the NILRT startup object.' >&2
+            exit 1
+          fi
+          cmake -S core -B build/nilrt-ubuntu -G Ninja \
+            -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
+            -DCMAKE_C_COMPILER=/usr/bin/gcc "-DCMAKE_SYSROOT=$NILRT_SYSROOT" \
+            "-DCMAKE_C_FLAGS=-B$crt_dir/" -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-t \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCSM_BUILD_FEATURE_EXAMPLE=OFF
+          cmake --build build/nilrt-ubuntu --parallel --verbose | tee "$RUNNER_TEMP/nilrt-link.log"
+          grep -F "$NILRT_SYSROOT/" "$RUNNER_TEMP/nilrt-link.log" | grep -E '/libc\.so\.6$'
+          cmake --install build/nilrt-ubuntu --prefix "$PWD/build/nilrt-ubuntu-install"
+          mkdir -p build/nilrt-ubuntu-candidate
+          prefix=build/nilrt-ubuntu-install/linux64/libcsm_massdata.x64.so
+          cp -L "$prefix" "$prefix.1" build/nilrt-ubuntu-candidate/
+
+      - name: Check ELF and load on glibc 2.17
+        shell: bash
+        run: |
+          dir=build/nilrt-ubuntu-candidate
+          lib="$dir/libcsm_massdata.x64.so"
           cmp "$lib" "$lib.1"
           header="$(readelf -h "$lib")"
           grep -E 'Class:[[:space:]]+ELF64$' <<< "$header"
@@ -100,15 +85,22 @@ jobs:
           grep -E 'Machine:[[:space:]]+Advanced Micro Devices X86-64$' <<< "$header"
           dynamic="$(readelf -d "$lib")"
           grep -E '\(SONAME\).*\[libcsm_massdata\.x64\.so\.1\]' <<< "$dynamic"
-          exports="$(nm -D --defined-only "$lib")"
-          for symbol in CSM_MassDataGetAbiVersion CSM_ConvertMassDataToArgument CSM_ConvertArgumentToMassData; do
-            grep -E "[[:space:]]T[[:space:]]+$symbol$" <<< "$exports"
-          done
           bash scripts/check_linux_glibc.sh 2.17 "$lib"
           bash scripts/check_linux_runtime_deps.sh "$lib"
+          docker run --rm -v "$PWD/$dir:/candidate:ro" \
+            quay.io/pypa/manylinux2014_x86_64 \
+            /opt/python/cp311-cp311/bin/python -c '
+          import ctypes
+          import os
+          lib = ctypes.CDLL("/candidate/libcsm_massdata.x64.so", mode=os.RTLD_NOW)
+          lib.CSM_ConvertMassDataToArgument
+          lib.CSM_ConvertArgumentToMassData
+          lib.CSM_MassDataGetAbiVersion.restype = ctypes.c_uint32
+          print("Loaded NILRT candidate; C ABI version:", lib.CSM_MassDataGetAbiVersion())
+          '
 
       - uses: actions/upload-artifact@v4
         with:
           name: nilinuxrt64-candidate-${{ github.sha }}
-          path: build/nilinuxrt64/
+          path: build/nilrt-ubuntu-candidate/
           if-no-files-found: error
