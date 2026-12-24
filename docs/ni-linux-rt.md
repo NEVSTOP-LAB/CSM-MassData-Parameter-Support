@@ -2,7 +2,7 @@
 
 正式发布在 GitHub 托管的 Ubuntu 24.04 runner 上构建并检查 NILRT（NI Linux Real-Time x64）的 `.so`。**Ubuntu 是编译机器，NILRT 才是运行目标。** 编译使用 2017 SDK 的目标 sysroot（目标系统的头文件和运行库），保留 `GLIBC_2.17` 上限以兼容旧设备。
 
-`publish-core-libraries.yml` 的 matrix 包含五个目标，`nilrt-x64` 与 Win32、Win64、桌面 Linux x64 和 ARM64 一起列出。正式发布和独立候选流程 `build-ni-linux-rt.yml` 都用 [`NEVSTOP-LAB/build-nilrt/setup@v2`](https://github.com/NEVSTOP-LAB/build-nilrt/tree/v2/setup) 准备工具链，再调用本仓库的 [`scripts/build_nilrt_massdata.sh`](../scripts/build_nilrt_massdata.sh) 构建、检查和暂存产物。五个目标全部通过且源文件未在构建期间更新时，发布任务才把两个 NILRT 库文件写回触发分支的 `addons/MassData-Parameter/lib/nilinuxrt64`。
+`publish-core-libraries.yml` 的 matrix 包含五个目标，`nilrt-x64` 与 Win32、Win64、桌面 Linux x64 和 ARM64 一起列出。NILRT 任务用 [`NEVSTOP-LAB/build-nilrt/setup@v2`](https://github.com/NEVSTOP-LAB/build-nilrt/tree/v2/setup) 准备工具链，再调用本仓库的 [`scripts/build_nilrt_massdata.sh`](../scripts/build_nilrt_massdata.sh) 构建、检查和暂存产物。五个目标全部通过且源文件未在构建期间更新时，发布任务才把两个 NILRT 库文件写回触发分支的 `addons/MassData-Parameter/lib/nilinuxrt64`。
 
 ## 1. 准备 SDK
 
@@ -16,14 +16,14 @@
 
 项目维护者确认该次运行的候选库在 NILRT 真机上验证可用；设备型号和运行时版本未记录。现正式发布复用这套 Ubuntu 构建及检查步骤，旧的 Windows 构建和独立实验不再运行。
 
-## 2. 生成候选文件
+## 2. 生成发布产物
 
-推送核心、测试、相关脚本或工作流变更后，在 **Actions → Publish core libraries** 查看 NILRT 构建和回写结果。以 `Dev_2026Q4` 为目标的 PR 中若修改相关文件，**Build NILRT candidate** 单独生成候选文件，不回写。仓库默认分支包含此 workflow 后，也可以从 Actions 页面手动触发候选构建。
+推送核心、测试、相关脚本或工作流变更后，在 **Actions → Publish core libraries** 查看 NILRT 构建和回写结果。若只想构建并验证、不回写仓库，可按下文在本地运行构建脚本。
 
 同一个 Ubuntu 任务完成两步：
 
 1. **编译并暂存**：用 CMake 和 Ninja 构建，检查启动对象和链接的 `libc.so.6` 都来自目标 sysroot，再将 `.so` 和 `.so.1` 复制成两个独立文件。`.so.1` 是库声明的运行时名字。
-2. **检查并上传**：检查 ELF 架构、运行时名字和依赖，确认所需 glibc 符号版本不高于 2.17，并在 glibc 2.17 容器里加载库、解析读写符号及调用 ABI 版本接口。通过后，正式发布上传 `core-library-nilrt-x64`，其中 `nilrt-x64.tar` 包含 `nilinuxrt64/`；独立候选流程上传 `nilinuxrt64-candidate-<构建提交 SHA>`，不写回仓库。
+2. **检查并上传**：检查 ELF 架构、运行时名字和依赖，确认所需 glibc 符号版本不高于 2.17，并在 glibc 2.17 容器里加载库、解析读写符号及调用 ABI 版本接口。通过后上传 `core-library-nilrt-x64`，其中 `nilrt-x64.tar` 包含 `nilinuxrt64/`。
 
 ### 本地复用同一构建配置
 
@@ -58,6 +58,6 @@ RUNNER_TEMP="$nilrt_tmp" GITHUB_OUTPUT="$nilrt_tmp/outputs" \
 
 ## 3. 在设备上验证
 
-从成功的 Actions 运行页面下载 `nilinuxrt64-candidate-<构建提交 SHA>`，或从正式发布的 `core-library-nilrt-x64` 解出 `nilrt-x64.tar` 中的两个库文件。把它们放到 NILRT 测试设备的独立目录，不覆盖已部署的库。让 LabVIEW 测试程序明确加载该目录下的新库，确认能写入并读回已知数据；再在同一进程通过不同路径加载两份库，确认同一区域的数据和最近读取状态一致。
+从成功的 **Publish core libraries** 运行页面下载 `core-library-nilrt-x64`，从其中的 `nilrt-x64.tar` 解出两个库文件。也可以使用本地构建的 `package/nilinuxrt64/`。把两个库文件放到 NILRT 测试设备的独立目录，不覆盖已部署的库。让 LabVIEW 测试程序明确加载该目录下的新库，确认能写入并读回已知数据；再在同一进程通过不同路径加载两份库，确认同一区域的数据和最近读取状态一致。
 
-记录设备型号、NI Linux RT 和 LabVIEW RT 版本、Actions 运行链接及产物对应的提交 SHA，并记录结果。**ELF 检查不是设备验证。**更换 SDK 或修改兼容性基线时，先用候选构建重新上机验证，再将变更合入自动发布流程。
+记录设备型号、NI Linux RT 和 LabVIEW RT 版本、产物对应的提交 SHA，并记录验证结果；若使用 CI 产物，也记录 Actions 运行链接。**ELF 检查不是设备验证。**更换 SDK 或修改兼容性基线时，先本地构建并重新上机验证，再将变更合入自动发布流程。
