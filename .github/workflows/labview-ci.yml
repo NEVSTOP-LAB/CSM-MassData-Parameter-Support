@@ -74,7 +74,7 @@ jobs:
           }
 
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-      - uses: actions/checkout@v3
+      - uses: NEVSTOP-LAB/checkout@v1
 
       # --- Step 1: Check for broken VIs ---
       - uses: NEVSTOP-LAB/InstallNevstopPackage@main
