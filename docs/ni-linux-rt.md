@@ -2,7 +2,7 @@
 
 正式发布在 GitHub 托管的 Ubuntu 24.04 runner 上构建并检查 NILRT（NI Linux Real-Time x64）的 `.so`。**Ubuntu 是编译机器，NILRT 才是运行目标。** 编译使用 2017 SDK 的目标 sysroot（目标系统的头文件和运行库），保留 `GLIBC_2.17` 上限以兼容旧设备。
 
-`publish-core-libraries.yml` 的 matrix 包含五个目标，`nilrt-x64` 与 Win32、Win64、桌面 Linux x64 和 ARM64 一起列出。NILRT 这一行与独立的候选工作流 `build-ni-linux-rt.yml` 都调用同一个 [Composite Action](../.github/actions/build-nilrt/action.yml)，不走桌面 Linux 的 manylinux 编译步骤。五个目标全部通过且源文件未在构建期间更新时，发布任务才把两个 NILRT 库文件写回触发分支的 `addons/MassData-Parameter/lib/nilinuxrt64`。
+`publish-core-libraries.yml` 的 matrix 包含五个目标，`nilrt-x64` 与 Win32、Win64、桌面 Linux x64 和 ARM64 一起列出。NILRT 这一行与独立的候选工作流 `build-ni-linux-rt.yml` 都调用组织维护的 [`NEVSTOP-LAB/build-nilrt@v1`](https://github.com/NEVSTOP-LAB/build-nilrt/tree/v1)，不走桌面 Linux 的 manylinux 编译步骤。五个目标全部通过且源文件未在构建期间更新时，发布任务才把两个 NILRT 库文件写回触发分支的 `addons/MassData-Parameter/lib/nilinuxrt64`。
 
 ## 1. 准备 SDK
 
@@ -27,14 +27,14 @@
 
 ### 本地复用同一构建配置
 
-在 Ubuntu 24.04 x64 上准备 GCC、CMake、Ninja、binutils、curl、GNU tar 和 Docker，从仓库根目录运行 `bash scripts/build_nilrt_ubuntu.sh`。脚本使用独立的临时构建目录；通过检查后，两个库文件保存在 `package/nilinuxrt64/`，头文件保存在 `package/include/`。
+在 Ubuntu 24.04 x64 上准备 GCC、CMake、Ninja、binutils、curl、GNU tar 和 Docker。把 `NEVSTOP-LAB/build-nilrt` 的相应版本检出到另一个目录，再从 MassData 仓库根目录运行 `bash "$HOME/build-nilrt/scripts/build_nilrt_ubuntu.sh" core`（按实际检出位置调整路径）。两个库文件保存在 `package/nilinuxrt64/`，头文件保存在 `package/include/`。
 
 ### 在其他仓库复用 Action
 
-调用方使用 `ubuntu-24.04`，先 checkout 含有 MassData 源码的仓库，再添加以下步骤。把 `REF` 换成包含此 Action 的完整提交 SHA 或已发布的版本标签：
+调用方使用 `ubuntu-24.04`，先 checkout 含有 MassData 源码的仓库，再添加以下步骤。如需固定不可变版本，可用发布提交的完整 SHA 代替 `v1`：
 
 ```yaml
-- uses: NEVSTOP-LAB/CSM-MassData-Parameter-Support/.github/actions/build-nilrt@REF
+- uses: NEVSTOP-LAB/build-nilrt@v1
   with:
     source-directory: core
 ```

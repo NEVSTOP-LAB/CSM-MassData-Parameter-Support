@@ -5,10 +5,6 @@ on:
     branches: [Dev_2026Q4]
     paths:
       - 'core/**'
-      - 'scripts/build_nilrt_ubuntu.sh'
-      - 'scripts/check_linux_glibc.sh'
-      - 'scripts/check_linux_runtime_deps.sh'
-      - '.github/actions/build-nilrt/**'
       - '.github/workflows/build-ni-linux-rt.yml'
   workflow_dispatch:
 
@@ -23,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build, check and package (NILRT)
-        uses: ./.github/actions/build-nilrt
+        uses: NEVSTOP-LAB/build-nilrt@v1
 
       - uses: actions/upload-artifact@v4
         with:
