@@ -5,6 +5,9 @@ on:
     branches: [Dev_2026Q4]
     paths:
       - 'core/**'
+      - 'scripts/build_nilrt_massdata.sh'
+      - 'scripts/check_linux_glibc.sh'
+      - 'scripts/check_linux_runtime_deps.sh'
       - '.github/workflows/build-ni-linux-rt.yml'
   workflow_dispatch:
 
@@ -18,67 +21,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up the NILRT toolchain
+        id: nilrt
+        uses: NEVSTOP-LAB/build-nilrt/setup@v2
+
       - name: Build, check and package (NILRT)
-        uses: NEVSTOP-LAB/build-nilrt@v1
+        shell: bash
+        env:
+          NILRT_TOOLCHAIN: ${{ steps.nilrt.outputs.toolchain-file }}
+        run: bash scripts/build_nilrt_massdata.sh "$NILRT_TOOLCHAIN"
 
       - uses: actions/upload-artifact@v4
         with:
           name: nilinuxrt64-candidate-${{ github.sha }}
-          path: package/nilinuxrt64/
-          if-no-files-found: error
-
-  v2-preview:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up the NILRT v2 preview
-        id: nilrt
-        uses: NEVSTOP-LAB/build-nilrt/setup@72be6c8fff060ab8c1cdaaf80ae1f2d44dc40718
-
-      - name: Build and verify the MassData shared library
-        shell: bash
-        env:
-          NILRT_TOOLCHAIN: ${{ steps.nilrt.outputs.toolchain-file }}
-          LC_ALL: C
-        run: |
-          cmake -S core -B build/nilrt-preview -G Ninja \
-            -DCMAKE_TOOLCHAIN_FILE="$NILRT_TOOLCHAIN" -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_TESTING=OFF -DCSM_BUILD_FEATURE_EXAMPLE=OFF
-          cmake --build build/nilrt-preview --parallel
-          cmake --install build/nilrt-preview --prefix "$RUNNER_TEMP/nilrt-preview"
-
-          package="$PWD/package/nilinuxrt64"
-          mkdir -p "$package"
-          source="$RUNNER_TEMP/nilrt-preview/linux64/libcsm_massdata.x64.so"
-          cp -L "$source" "$source.1" "$package/"
-          lib="$package/libcsm_massdata.x64.so"
-          cmp "$lib" "$lib.1"
-          header="$(readelf -h "$lib")"
-          grep -E 'Class:[[:space:]]+ELF64$' <<< "$header"
-          grep -E 'Type:[[:space:]]+DYN([[:space:]]|$)' <<< "$header"
-          grep -E 'Machine:[[:space:]]+Advanced Micro Devices X86-64$' <<< "$header"
-          dynamic="$(readelf -d "$lib")"
-          grep -E '\(SONAME\).*\[libcsm_massdata\.x64\.so\.1\]' <<< "$dynamic"
-          bash scripts/check_linux_glibc.sh 2.17 "$lib"
-          bash scripts/check_linux_runtime_deps.sh "$lib"
-          docker run --rm -v "$package:/candidate:ro" \
-            quay.io/pypa/manylinux2014_x86_64 /opt/python/cp311-cp311/bin/python -c '
-          import ctypes
-          import os
-
-          assert os.confstr("CS_GNU_LIBC_VERSION") == "glibc 2.17"
-          lib = ctypes.CDLL("/candidate/libcsm_massdata.x64.so", mode=os.RTLD_NOW)
-          lib.CSM_ConvertMassDataToArgument
-          lib.CSM_ConvertArgumentToMassData
-          lib.CSM_MassDataGetAbiVersion.restype = ctypes.c_uint32
-          assert lib.CSM_MassDataGetAbiVersion() == 2
-          print("Loaded NILRT v2 preview; C ABI version: 2")
-          '
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: nilinuxrt64-v2-preview-${{ github.sha }}
           path: package/nilinuxrt64/
           if-no-files-found: error

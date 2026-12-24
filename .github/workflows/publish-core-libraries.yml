@@ -143,10 +143,18 @@ jobs:
             "$MANYLINUX_IMAGE" \
             bash scripts/build_linux_manylinux.sh
 
+      - name: Set up the NILRT toolchain
+        if: matrix.name == 'nilrt-x64'
+        id: nilrt
+        uses: NEVSTOP-LAB/build-nilrt/setup@v2
+
       - name: Build, check and package (NILRT)
         if: matrix.name == 'nilrt-x64'
         timeout-minutes: 10
-        uses: NEVSTOP-LAB/build-nilrt@v1
+        shell: bash
+        env:
+          NILRT_TOOLCHAIN: ${{ steps.nilrt.outputs.toolchain-file }}
+        run: bash scripts/build_nilrt_massdata.sh "$NILRT_TOOLCHAIN"
 
       - name: Prepare libraries (Windows)
         if: runner.os == 'Windows'

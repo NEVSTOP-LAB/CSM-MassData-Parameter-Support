@@ -2,7 +2,7 @@
 
 正式发布在 GitHub 托管的 Ubuntu 24.04 runner 上构建并检查 NILRT（NI Linux Real-Time x64）的 `.so`。**Ubuntu 是编译机器，NILRT 才是运行目标。** 编译使用 2017 SDK 的目标 sysroot（目标系统的头文件和运行库），保留 `GLIBC_2.17` 上限以兼容旧设备。
 
-`publish-core-libraries.yml` 的 matrix 包含五个目标，`nilrt-x64` 与 Win32、Win64、桌面 Linux x64 和 ARM64 一起列出。NILRT 这一行与独立的候选工作流 `build-ni-linux-rt.yml` 都调用组织维护的 [`NEVSTOP-LAB/build-nilrt@v1`](https://github.com/NEVSTOP-LAB/build-nilrt/tree/v1)，不走桌面 Linux 的 manylinux 编译步骤。五个目标全部通过且源文件未在构建期间更新时，发布任务才把两个 NILRT 库文件写回触发分支的 `addons/MassData-Parameter/lib/nilinuxrt64`。
+`publish-core-libraries.yml` 的 matrix 包含五个目标，`nilrt-x64` 与 Win32、Win64、桌面 Linux x64 和 ARM64 一起列出。正式发布和独立候选流程 `build-ni-linux-rt.yml` 都用 [`NEVSTOP-LAB/build-nilrt/setup@v2`](https://github.com/NEVSTOP-LAB/build-nilrt/tree/v2/setup) 准备工具链，再调用本仓库的 [`scripts/build_nilrt_massdata.sh`](../scripts/build_nilrt_massdata.sh) 构建、检查和暂存产物。五个目标全部通过且源文件未在构建期间更新时，发布任务才把两个 NILRT 库文件写回触发分支的 `addons/MassData-Parameter/lib/nilinuxrt64`。
 
 ## 1. 准备 SDK
 
@@ -27,19 +27,34 @@
 
 ### 本地复用同一构建配置
 
-在 Ubuntu 24.04 x64 上准备 GCC、CMake、Ninja、binutils、curl、GNU tar 和 Docker。把 `NEVSTOP-LAB/build-nilrt` 的相应版本检出到另一个目录，再从 MassData 仓库根目录运行 `bash "$HOME/build-nilrt/scripts/build_nilrt_ubuntu.sh" core`（按实际检出位置调整路径）。两个库文件保存在 `package/nilinuxrt64/`，头文件保存在 `package/include/`。
+在 Ubuntu 24.04 x64 上准备 GCC、G++、CMake、Ninja、binutils、curl、GNU tar 和 Docker。将组织 Action 的 `v2` 检出到 `$HOME/build-nilrt`（或调整下面的路径），从 MassData 仓库根目录运行：
+
+```bash
+nilrt_tmp="$(mktemp -d)"
+RUNNER_TEMP="$nilrt_tmp" GITHUB_OUTPUT="$nilrt_tmp/outputs" \
+  bash "$HOME/build-nilrt/setup/setup.sh" &&
+  bash scripts/build_nilrt_massdata.sh \
+    "$(sed -n 's/^toolchain-file=//p' "$nilrt_tmp/outputs")"
+```
+
+两个库文件保存在 `package/nilinuxrt64/`，头文件保存在 `package/include/`。构建结束后可清理 `nilrt_tmp`。
 
 ### 在其他仓库复用 Action
 
 调用方使用 `ubuntu-24.04`，先 checkout 含有 MassData 源码的仓库，再添加以下步骤。如需固定不可变版本，可用发布提交的完整 SHA 代替 `v1`：
 
 ```yaml
-- uses: NEVSTOP-LAB/build-nilrt@v1
-  with:
-    source-directory: core
+- uses: NEVSTOP-LAB/build-nilrt/setup@v2
+  id: nilrt
+- shell: bash
+  env:
+    NILRT_TOOLCHAIN: ${{ steps.nilrt.outputs.toolchain-file }}
+  run: |
+    cmake -S . -B build/nilrt -G Ninja -DCMAKE_TOOLCHAIN_FILE="$NILRT_TOOLCHAIN"
+    cmake --build build/nilrt
 ```
 
-`source-directory` 默认是 `core`，相对于调用方工作区。它必须指向此项目的 MassData CMake 源码或具有同等构建、安装和 ABI 约定的源码，不是通用 CMake 或 NILRT 编译器安装 Action。构建脚本和检查脚本来自 Action 自己的版本，产物写入调用方工作区的 `package/`。Action 不上传产物、不写回仓库；这些由调用方 workflow 决定。
+示例假设 `CMakeLists.txt` 在仓库根目录。`setup` 只输出 sysroot 和工具链文件路径，不假设源码布局或库名；各项目自行决定构建、兼容性检查、打包和发布方式。
 
 ## 3. 在设备上验证
 
