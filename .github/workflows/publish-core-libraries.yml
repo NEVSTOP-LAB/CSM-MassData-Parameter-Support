@@ -14,6 +14,7 @@ on:
       - 'example/multi-language/csharp/CsmFeature/**'
       - 'example/multi-language/python/csm_feature.py'
       - 'scripts/**'
+      - '.github/actions/build-nilrt/**'
       - '.github/workflows/publish-core-libraries.yml'
 
 permissions:
@@ -51,7 +52,7 @@ jobs:
           if ! git diff --quiet "$base" "$GITHUB_SHA" -- \
               core/src core/include core/CMakeLists.txt \
               tests \
-              scripts \
+              scripts .github/actions/build-nilrt \
               .github/workflows/publish-core-libraries.yml \
               'example/multi-language/native/csm_feature.c' \
               'example/multi-language/native/csm_feature.h' \
@@ -146,8 +147,7 @@ jobs:
       - name: Build, check and package (NILRT)
         if: matrix.name == 'nilrt-x64'
         timeout-minutes: 10
-        shell: bash
-        run: bash scripts/build_nilrt_ubuntu.sh
+        uses: ./.github/actions/build-nilrt
 
       - name: Prepare libraries (Windows)
         if: runner.os == 'Windows'
@@ -287,7 +287,7 @@ jobs:
           if ! git diff --quiet "$GITHUB_SHA" HEAD -- \
               core/src core/include core/CMakeLists.txt \
               tests \
-              scripts \
+              scripts .github/actions/build-nilrt \
               .github/workflows/publish-core-libraries.yml \
               'example/multi-language/native/csm_feature.c' \
               'example/multi-language/native/csm_feature.h' \

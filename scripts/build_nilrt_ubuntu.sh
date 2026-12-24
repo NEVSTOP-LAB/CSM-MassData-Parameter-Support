@@ -2,6 +2,13 @@
 set -euo pipefail
 export LC_ALL=C
 
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source_dir="${1-core}"
+if [[ -z "$source_dir" || ! -f "$source_dir/CMakeLists.txt" ]]; then
+  echo "Expected a NILRT CMake source directory, got: $source_dir" >&2
+  exit 1
+fi
+
 workdir="$(mktemp -d)"
 trap 'rm -rf -- "$workdir"' EXIT
 
@@ -39,7 +46,7 @@ if [[ "$("$gcc" --sysroot="$sysroot" "-B$crt_dir/" -print-file-name=crti.o)" != 
   echo 'GCC did not select the NILRT startup object.' >&2
   exit 1
 fi
-cmake -S core -B "$workdir/build" -G Ninja \
+cmake -S "$source_dir" -B "$workdir/build" -G Ninja \
   -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
   "-DCMAKE_C_COMPILER=$gcc" "-DCMAKE_SYSROOT=$sysroot" \
   "-DCMAKE_C_FLAGS=-B$crt_dir/" -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-t \
@@ -63,8 +70,8 @@ grep -E 'Type:[[:space:]]+DYN([[:space:]]|$)' <<< "$header"
 grep -E 'Machine:[[:space:]]+Advanced Micro Devices X86-64$' <<< "$header"
 dynamic="$(readelf -d "$lib")"
 grep -E '\(SONAME\).*\[libcsm_massdata\.x64\.so\.1\]' <<< "$dynamic"
-bash scripts/check_linux_glibc.sh 2.17 "$lib"
-bash scripts/check_linux_runtime_deps.sh "$lib"
+bash "$script_dir/check_linux_glibc.sh" 2.17 "$lib"
+bash "$script_dir/check_linux_runtime_deps.sh" "$lib"
 docker run --rm -v "$candidate:/candidate:ro" \
   quay.io/pypa/manylinux2014_x86_64 \
   /opt/python/cp311-cp311/bin/python -c '

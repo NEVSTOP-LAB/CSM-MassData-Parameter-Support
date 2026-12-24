@@ -1,0 +1,18 @@
+name: Build NILRT x64
+description: Build and verify the MassData shared library for NILRT x64 with a glibc 2.17 baseline
+
+inputs:
+  source-directory:
+    description: Path to the MassData CMake source directory, relative to the caller workspace
+    default: core
+
+runs:
+  using: composite
+  steps:
+    - name: Build and verify NILRT libraries
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        NILRT_ACTION_PATH: ${{ github.action_path }}
+        NILRT_SOURCE_DIRECTORY: ${{ inputs.source-directory }}
+      run: bash "$NILRT_ACTION_PATH/../../../scripts/build_nilrt_ubuntu.sh" "$NILRT_SOURCE_DIRECTORY"
