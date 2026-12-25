@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PlatformTarget Condition="'$(OS)' == 'Windows_NT' and '$(PlatformTarget)' == ''">x64</PlatformTarget>
+    <AssemblyName>CsmMassDataCheck</AssemblyName>
+    <AssemblyName Condition="'$(PlatformTarget)' == 'x86' or '$(PlatformTarget)' == 'x64'">CsmMassDataCheck.$(PlatformTarget)</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="mstest/**/*.cs" />
+    <Compile Remove="CsmMassData/**/*.cs" />
+    <ProjectReference Include="CsmMassData\CsmMassData.csproj" />
+  </ItemGroup>
+</Project>

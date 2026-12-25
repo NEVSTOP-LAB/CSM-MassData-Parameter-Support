@@ -19,6 +19,37 @@
 > - `Size`: 数据的大小(字节数)
 > - `DataType(optional)`: 数据的类型，由CSM Data Type String VI定义
 
+> [!NOTE]
+> <b>CSM Massdata模拟参数格式(Sim)</b>
+>
+> 共享核心 V2 的解码接口支持通过 `<MassData>Sim:` 描述直接生成模拟数据，不读写共享缓存，也不改变缓存写入和读取状态。`DataType`(缩写 `DT`)必填，旧 FGV 实现不支持模拟功能。示例:
+> - `<MassData>Sim:Sine;DataType:Waveform`
+> - `<MassData>Sim:Sine;DT:1D DBL;Amp:2;Freq:5`
+> - `<MassData>Sim:Ramp;DT:1D I32;Start:0;Inc:1;Cnt:1000`
+> - `<MassData>Sim:Pulse;DT:1D Boolean;Per:100;Hi:50`
+> - `<MassData>Sim:Noise;DT:1D DBL;Amp:2;Seed:7`
+>
+> `Sim` 支持 `Sine`、`Ramp`、`Pulse`、`Triangle`、`Square`、`Sawtooth`、`Noise`。`DataType` 支持 `Waveform`、`1D Double Float`(或 `1D DBL`)、`1D SGL`、`1D I8/I16/I32/I64`、`1D U8/U16/U32/U64`、`1D Boolean`，大小写不敏感。标签不区分大小写，字段顺序不限，只接受下列完整名称或缩写；除 `DataType` 外均可省略并使用默认值:
+> - `DataType` / `DT`: 必填，目标数据类型
+> - `Amplitude` / `Amp`: 默认 `1`，周期波或噪声幅值
+> - `Frequency` / `Freq`: 默认 `10`，周期波频率(Hz)
+> - `Phase` / `Ph`: 默认 `0`，周期波初相位(弧度)
+> - `Offset` / `Off`: 默认 `0`，周期波或噪声偏移
+> - `SampleRate` / `SR`: 默认 `1000`，采样率(Hz)
+> - `Count` / `Cnt`: 默认 `1000`，点数，范围 `0..1000000`
+> - `Start` / `St`: 默认 `0`，斜坡首点
+> - `Step` / `Inc`: 默认 `1`，斜坡步长
+> - `Period` / `Per`: 默认 `100`，脉冲周期点数
+> - `High` / `Hi`: 默认 `50`，每周期高电平点数
+> - `Seed` / `Sd`: 默认 `1`，噪声种子(U32)
+>
+> `Sine`、`Ramp`、`Triangle`、`Square`、`Sawtooth`、`Noise` 支持 `Waveform` 及上述数值数组类型；`Pulse` 还支持 `1D Boolean`。重复的 `DataType` / `DT` 以第一次出现的值为准，其他重复、未知或不适用的字段报错；不支持的组合、非有限值、超出范围的 `Count`、`SampleRate <= 0`、`Period` / `High` 越界均报错。在 CSM 消息中传递时需按现有参数转义规则处理分号等分隔符。完整规则见 `docs/c-abi.md` 的模拟参数章节。
+
+> [!NOTE]
+> <b>条件禁用符号</b>
+>
+> 插件公开 VI 通过条件禁用结构选择共享核心实现：`CSM_MASSDATA_VERSION==2` 分支调用共享核心库，`Default` 分支保留旧 FGV 实现。本仓库工程在 `CCSymbols` 中定义 `CSM_MASSDATA_VERSION,2`。在其他 LabVIEW 工程中使用这些 VI 时，需要在该工程的条件禁用设置中定义同名符号，否则公开 VI 使用旧 FGV 实现。详细说明见 `docs/labview.md`。
+
 ### CSM - Config MassData Parameter Cache Size.vi
 配置Massdata后台缓存大小，默认值为50 MB。
 
@@ -33,9 +64,12 @@
 
 -- <b>输入控件(Controls)</b> --
 - <b>Size (50M)</b>: 缓存大小，单位为字节(Byte)。
+- <b>Reset</b>: 为 true 时重建数据区，并将读写位置和状态重置为 0。默认值为 false。
 
 ### CSM - Convert Argument to MassData.vim
 将Massdata参数转换为原始数据。
+
+共享核心 V2 同时支持普通缓存引用和 `<MassData>Sim:` 模拟描述；模拟描述直接生成数据，不访问共享缓存。
 
 > - Ref: CSM Massdata参数格式
 

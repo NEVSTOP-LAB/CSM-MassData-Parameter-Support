@@ -25,8 +25,6 @@ on:
       - '**.png'
       - '**.svg'
       - '**.json'
-      - 'c/**'
-      - 'csharp/**'
 
   workflow_dispatch:
 
@@ -39,8 +37,44 @@ jobs:
       # https://github.com/marketplace/actions/github-environment-variables-action
       - uses: FranzDiebold/github-env-vars-action@v2
 
+      # 上一轮运行遗留的 LabVIEW 进程仍加载着工作区内的 csm_massdata 动态库，
+      # 会在 checkout 更新工作区时报 unable to unlink ... Invalid argument。
+      # 先结束该进程并等待文件锁释放；lvCICD 在需要时会自行启动 LabVIEW。
+      - name: Cleanup leftover LabVIEW process
+        shell: powershell
+        run: |
+          $lvExe = 'C:\Program Files (x86)\National Instruments\LabVIEW 2017\LabVIEW.exe'
+          $lockedDlls = @(
+            (Join-Path $env:GITHUB_WORKSPACE 'addons\MassData-Parameter\lib\win32\csm_massdata.x86.dll'),
+            (Join-Path $env:GITHUB_WORKSPACE 'example\multi-language\csharp\win32\net48\csm_massdata.x86.dll')
+          )
+          Get-Process -Name LabVIEW -ErrorAction SilentlyContinue | ForEach-Object {
+            $path = $_.Path
+            if ($path -and ($path -ieq $lvExe)) {
+              Write-Host "Stopping leftover LabVIEW 2017 (PID $($_.Id))"
+              Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+            } else {
+              Write-Host "Left other LabVIEW running: $path (PID $($_.Id))"
+            }
+          }
+          foreach ($dll in $lockedDlls) {
+            if (-not (Test-Path -LiteralPath $dll)) { continue }
+            $unlocked = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              try {
+                $stream = [IO.File]::Open($dll, 'Open', 'ReadWrite', 'None')
+                $stream.Close()
+                $unlocked = $true
+                break
+              } catch {
+                Start-Sleep -Seconds 1
+              }
+            }
+            if (-not $unlocked) { Write-Warning "File is still locked: $dll" }
+          }
+
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-      - uses: actions/checkout@v3
+      - uses: NEVSTOP-LAB/checkout@v1
 
       # --- Step 1: Check for broken VIs ---
       - uses: NEVSTOP-LAB/InstallNevstopPackage@main

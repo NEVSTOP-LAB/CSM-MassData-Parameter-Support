@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks Condition="'$(OS)' == 'Windows_NT'">net48;net8.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(OS)' != 'Windows_NT'">net8.0</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PlatformTarget Condition="'$(OS)' == 'Windows_NT' and '$(PlatformTarget)' == ''">x64</PlatformTarget>
+    <AssemblyName>CsmFeature.CSharp</AssemblyName>
+    <AssemblyName Condition="'$(TargetFramework)' != ''">CsmFeature.CSharp.$(TargetFramework)</AssemblyName>
+    <AssemblyName Condition="'$(TargetFramework)' != '' and ('$(PlatformTarget)' == 'x86' or '$(PlatformTarget)' == 'x64')">CsmFeature.CSharp.$(TargetFramework).$(PlatformTarget)</AssemblyName>
+    <DefineConstants Condition="'$(PlatformTarget)' == 'x86'">$(DefineConstants);CSM_MASSDATA_X86</DefineConstants>
+    <DefineConstants Condition="'$(PlatformTarget)' == 'x64'">$(DefineConstants);CSM_MASSDATA_X64</DefineConstants>
+  </PropertyGroup>
+
+</Project>

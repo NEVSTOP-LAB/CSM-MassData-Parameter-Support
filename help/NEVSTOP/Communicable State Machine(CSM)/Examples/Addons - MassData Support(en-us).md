@@ -1,5 +1,8 @@
 # CSM MassData Support Addon
 
+> [!NOTE]
+> The public VIs select the shared-core implementation with the Conditional Disable Structure symbol `CSM_MASSDATA_VERSION==2`. This repository's project defines `CSM_MASSDATA_VERSION,2` in `CCSymbols`; in another LabVIEW project, define the same symbol in the project's Conditional Disable Settings. Without the symbol, the `Default` branch keeps the legacy FGV implementation. See `docs/labview.md` for details.
+
 ## MassData Argument Format (1. MassData Argument Format.vi)
 
 ### Overview
@@ -109,3 +112,56 @@ A non-CSM loop acts as the data producer, responsible for generating data, packi
   - Step 3.1: In the `API: Update Waveform` case, take the received argument and use `CSM - Convert Argument to MassData.vim` to convert the MassData argument back to raw data and display the data.
   - Step 3.3: (Optional) Other cases remain consistent with the template and are unmodified.
 - Step 4: During the program exit process, use `CSM - Wait and Send Message for Reply.vi` to send the synchronous message "Macro: Exit" to the CSM module, causing the CSM module to shut down.
+
+## Simulated MassData (5. Simulate MassData.vi)
+
+### Overview
+
+Shared core V2 can generate simulated data directly from a `<MassData>Sim:` description, for demonstrating, testing, and validating MassData argument transfer. Simulated data is neither written to the shared cache nor reflected in the cache read/write status.
+
+### Introduction
+
+A simulation description consists of `Sim:<mode>` and named `Tag:Value` fields. `Sim` accepts `Sine`, `Ramp`, `Pulse`, `Triangle`, `Square`, `Sawtooth`, and `Noise`.
+
+```text
+<MassData>Sim:Sine;DataType:Waveform
+<MassData>Sim:Sine;DT:1D DBL;Amp:2;Freq:5
+<MassData>Sim:Ramp;DT:1D I32;Start:0;Inc:1;Cnt:1000
+<MassData>Sim:Pulse;DT:1D Boolean;Per:100;Hi:50
+<MassData>Sim:Noise;DT:1D DBL;Amp:2;Seed:7
+```
+
+`DataType` (abbreviation `DT`) is required and accepts `Waveform`, `1D Double Float` (or `1D DBL`), `1D SGL`, `1D I8/I16/I32/I64`, `1D U8/U16/U32/U64`, and `1D Boolean`, case-insensitively.
+
+| Field | Abbreviation | Default | Meaning |
+| --- | --- | --- | --- |
+| `DataType` | `DT` | Required | Target data type |
+| `Amplitude` | `Amp` | `1` | Amplitude of periodic waves or noise |
+| `Frequency` | `Freq` | `10` | Frequency of periodic waves, Hz |
+| `Phase` | `Ph` | `0` | Initial phase of periodic waves, radians |
+| `Offset` | `Off` | `0` | Offset of periodic waves or noise |
+| `SampleRate` | `SR` | `1000` | Sample rate, Hz |
+| `Count` | `Cnt` | `1000` | Number of output points |
+| `Start` | `St` | `0` | First value of the ramp |
+| `Step` | `Inc` | `1` | Increment between ramp values |
+| `Period` | `Per` | `100` | Pulse period in points |
+| `High` | `Hi` | `50` | High-level points per period |
+| `Seed` | `Sd` | `1` | Noise seed, U32 integer |
+
+### Rules and Limits
+
+- Field order is free, tags are case-insensitive, and surrounding whitespace is ignored; only full names or abbreviations listed above are accepted.
+- All fields except `DataType` may be omitted and use their default values. If `DataType` / `DT` appears more than once, the first value wins; any other duplicate, unknown, or inapplicable field reports an error.
+- `Sine`, `Ramp`, `Triangle`, `Square`, `Sawtooth`, and `Noise` support `Waveform` and all numeric array types listed above; `Pulse` also supports `1D Boolean`. Unsupported combinations report an error.
+- Point `i` of `Sine` is `Offset + Amplitude * sin(Phase + 2*pi*Frequency*i/SampleRate)`; point `i` of `Ramp` is `Start + i*Step`; `Noise` uses a deterministic pseudo-random sequence starting from `Seed`, so the same parameters always generate the same data, and it does not accept `Frequency` / `Phase`.
+- `Pulse` outputs a high level for the first `High` points of each period and requires `Period > 0` and `High <= Period`.
+- Integer arrays round values half away from zero and saturate to the target type range. `Count` is an integer in `0..1000000`; `SampleRate` must be greater than zero with a finite reciprocal; `Ramp`, `Pulse`, and `Noise` accept `SampleRate` only when the output type is `Waveform`.
+- `Waveform` uses a zero timestamp and `dt = 1/SampleRate`. Numbers use `.` as the decimal separator and support scientific notation; non-finite values are rejected.
+- When passing a simulation description through a CSM message, process separators such as semicolons with the existing argument escaping rules so that the complete description reaches the decode entry point.
+
+### Difference from Cache References
+
+- A regular `<MassData>Start:<N>;Size:<N>` reference points to data already written to the shared cache by the encoding VI and may omit `DataType`.
+- A simulation description generates data directly from its fields without writing to the shared cache or updating the cache read/write status; the result depends only on the description and output type, and the same description can be reused by multiple receivers.
+- Simulation is implemented only by the shared core V2 decode interface and is not supported by the legacy FGV branch.
+- `CSM_MassDataResolveArgument` queries the required byte count before buffer allocation and also reports the simulation flag on success. See the simulation parameters section of `docs/c-abi.md` for the complete rules and examples.
