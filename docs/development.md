@@ -53,10 +53,11 @@ Windows runner 还会在临时目录构建并运行各语言测试程序，不�
 - Windows x64：`win64/`。
 - Linux x64：`linux64/`。
 - Linux ARM64：`linux-arm64/`。
+- NILRT：`nilinuxrt64/`，使用 [Ubuntu GCC 和 2017 SDK 的目标 sysroot](ni-linux-rt.md) 单独构建，随核心库一起发布。
 
 Windows 共享库静态链接 C 运行时，不依赖 VC++ 可再发行组件，PE 导入仅包含 `KERNEL32.dll`（示例功能库另依赖 `csm_massdata`）；PE 子系统版本为 6.00。
 
-Linux 共享库在 manylinux2014 容器中构建和测试，最低 glibc 基线为 2.17：
+桌面 Linux 共享库在 manylinux2014 容器中构建和测试，最低 glibc 基线为 2.17：
 
 - x64：`quay.io/pypa/manylinux2014_x86_64`（CentOS 7，GCC 10）。
 - ARM64：`quay.io/pypa/manylinux2014_aarch64`（CentOS 7，GCC 10）。
@@ -87,7 +88,7 @@ bash scripts/check_linux_runtime_deps.sh \
   addons/MassData-Parameter/lib/linux-arm64/libcsm_massdata.arm64.so
 ```
 
-[Core CI 运行 50751514674](https://github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/actions/runs/50751514674) 检查了当时提交的 `linux64`、`linux-arm64` 和 `nilinuxrt64` 库，最高符号版本均为 `GLIBC_2.17`。桌面 x64 和 ARM64 库直接依赖 `libm.so.6`、`libpthread.so.0` 和 `libc.so.6`；NI Linux RT x64 库直接依赖 `libpthread.so.0` 和 `libc.so.6`。两个 x64 库均在 glibc 2.17 容器通过立即符号解析和加载。此检查不验证 ARM64 或 NI Linux RT 设备上的实际运行；NI Linux RT 已提交库为较早产物，不代表本次源码构建。
+[Core CI 运行 50751514674](https://github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/actions/runs/50751514674) 检查了当时提交的 `linux64`、`linux-arm64` 和 `nilinuxrt64` 库，最高符号版本均为 `GLIBC_2.17`。桌面 x64 和 ARM64 库直接依赖 `libm.so.6`、`libpthread.so.0` 和 `libc.so.6`；当时的 NI Linux RT x64 库直接依赖 `libpthread.so.0` 和 `libc.so.6`。两个 x64 库均在 glibc 2.17 容器通过立即符号解析和加载。此检查不验证 ARM64 或 NI Linux RT 设备上的实际运行；该次检查使用的是当时已提交的 NI Linux RT 手工产物。
 
 ## 手动交叉编译
 
@@ -109,7 +110,7 @@ zig cc -target x86_64-linux-gnu -std=c11 -O2 -fPIC -pthread `
 
 32 位 Windows 目标使用 `-target x86-windows-gnu` 并输出到 `build/win32`；32 位 Linux 使用 `-target x86-linux-gnu` 和 `build/linux32`。核心区域容量上限为 1 GiB；32 位进程仍必须能映射整个数据区。
 
-Linux RT 目标需要使用实际设备或目标 SDK 的工具链，不能在 x86 Linux 桌面上代替验证。
+Linux RT 目标使用目标 SDK 工具链，设备验证不能由 x86 Linux 桌面替代。候选库的 GitHub Actions 构建和本地复用方法见 [NI Linux RT x64 交叉编译](ni-linux-rt.md)。
 
 ## 测试
 

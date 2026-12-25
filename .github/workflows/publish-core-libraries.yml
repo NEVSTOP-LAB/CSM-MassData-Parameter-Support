@@ -91,10 +91,13 @@ jobs:
             directory: linux-arm64
             arch_tag: arm64
             manylinux_image: quay.io/pypa/manylinux2014_aarch64
+          - name: nilrt-x64
+            os: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
+        if: matrix.name != 'nilrt-x64'
         with:
           python-version: '3.11'
           architecture: ${{ matrix.python_arch || '' }}
@@ -122,8 +125,8 @@ jobs:
         if: runner.os == 'Windows'
         run: ctest --test-dir build/core -C Release -R '^multiple_libraries$' --output-on-failure
 
-      - name: Build, test and package (Linux)
-        if: runner.os == 'Linux'
+      - name: Build, test and package (desktop Linux)
+        if: matrix.manylinux_image != ''
         shell: bash
         env:
           MANYLINUX_IMAGE: ${{ matrix.manylinux_image }}
@@ -139,6 +142,19 @@ jobs:
             -e CSM_ARCH_TAG="$CSM_ARCH_TAG" \
             "$MANYLINUX_IMAGE" \
             bash scripts/build_linux_manylinux.sh
+
+      - name: Set up the NILRT toolchain
+        if: matrix.name == 'nilrt-x64'
+        id: nilrt
+        uses: NEVSTOP-LAB/build-nilrt/setup@v2
+
+      - name: Build, check and package (NILRT)
+        if: matrix.name == 'nilrt-x64'
+        timeout-minutes: 10
+        shell: bash
+        env:
+          NILRT_TOOLCHAIN: ${{ steps.nilrt.outputs.toolchain-file }}
+        run: bash scripts/build_nilrt_massdata.sh "$NILRT_TOOLCHAIN"
 
       - name: Prepare libraries (Windows)
         if: runner.os == 'Windows'
@@ -300,6 +316,7 @@ jobs:
           git add addons/MassData-Parameter/lib/include/csm_massdata.h \
             addons/MassData-Parameter/lib/win32 addons/MassData-Parameter/lib/win64 \
             addons/MassData-Parameter/lib/linux64 addons/MassData-Parameter/lib/linux-arm64 \
+            addons/MassData-Parameter/lib/nilinuxrt64 \
             "example/multi-language/native/win32" "example/multi-language/native/win64" \
             "example/multi-language/csharp/win32" "example/multi-language/csharp/win64" \
             "example/multi-language/python/win32" "example/multi-language/python/win64"

@@ -8,6 +8,7 @@
 | [c-abi.md](c-abi.md) | C 接口、状态码、区域、所有权和线程安全约定 |
 | [examples.md](examples.md) | C、C#、Python 正弦波测试功能库与模块的接口、产物和调用方式 |
 | [development.md](development.md) | 构建、测试命令和当前验证状态 |
+| [ni-linux-rt.md](ni-linux-rt.md) | NI Linux RT x64 工具链、候选库构建和设备验证 |
 | [performance.md](performance.md) | 已测载荷、语言路径、结果和环境条件 |
 | [labview.md](labview.md) | 公开 VI、FGV 与共享核心的接入方式和错误转换 |
 
